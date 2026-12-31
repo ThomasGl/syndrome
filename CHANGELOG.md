@@ -12,7 +12,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `bluetooth::le_crc24` and `bluetooth::le_whiten` for LE packets.
 - `SpscRing::split` and `SpscRing::channel`, returning the single producer and
   consumer (exported as `SpscProducer` and `SpscConsumer`).
-- Examples `10_controller_jitter` and `11_hifi_crossover`.
+- Examples `10_controller_jitter`, `11_hifi_crossover`, `12_telemetry_burst`,
+  `13_le_coded_link` and `14_access_command`.
 
 ### Changed
 

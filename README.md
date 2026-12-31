@@ -6,7 +6,7 @@
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
 [![Rust](https://img.shields.io/badge/rust-1.97%2B-orange.svg)](https://www.rust-lang.org/)
 [![Tests](https://img.shields.io/badge/tests-527%20passing-brightgreen)](tests/)
-[![Examples](https://img.shields.io/badge/examples-11%20runnable-brightgreen)](examples/)
+[![Examples](https://img.shields.io/badge/examples-14%20runnable-brightgreen)](examples/)
 [![5G NR](https://img.shields.io/badge/5G%20NR-TS%2038.212-blue)](src/transport_block.rs)
 [![Wi-Fi 7](https://img.shields.io/badge/Wi--Fi%207-802.11be-blue)](src/wifi.rs)
 
@@ -42,7 +42,7 @@ see [`bench/README.md`](bench/README.md#ldpc-convergence-gif) to regenerate.*
 | **SIMD** | AVX2 kernels in LDPC, RS, Viterbi, and Turbo (x86-64, runtime-detected, scalar-equivalence-tested); GFNI-accelerated GF(256) multiply for RS where available, AVX2 VPSHUFB nibble-table fallback elsewhere; NEON (AArch64) |
 | **Concurrency** | Lock-free SPSC ring buffer, multi-worker LDPC pipeline, per-core affinity |
 | **Tests** | 527 across unit (incl. multi-threaded SPSC stress + exhaustive Hamming H-matrix proof + exhaustive GFNI bit-matrix proof + χ² channel-normality test), integration (5G NR + Wi-Fi), LDPC offset-β validation, media reconstruction, reference vectors, robustness, and doctests — run `cargo test --all` for the current per-category split (it shifts release to release) |
-| **Examples** | 11 runnable, heavily-commented teaching examples (`cargo run --example …`) |
+| **Examples** | 14 runnable, heavily-commented teaching examples (`cargo run --example …`) |
 | **Allocations** | Zero heap allocation inside the LDPC decode loop |
 | **Benchmarks** | RS: ~162/90 Gbit/s encode/decode (GFNI, AVX2 VPSHUFB fallback), LDPC: ~219 Melem/s · all numbers from running code |
 
@@ -184,7 +184,7 @@ syndrome/
 │   ├── affinity.rs         — Thread-to-core pinning (optional `affinity` feature)
 │   ├── simd_avx2.rs        — AVX2 inner-loop kernels (x86_64, runtime-detected)
 │   └── simd_neon.rs        — NEON inner-loop kernels (aarch64, compile-gated)
-├── examples/               — 11 runnable teaching examples (see §2)
+├── examples/               — 14 runnable teaching examples (see §2)
 ├── tests/
 │   ├── ldpc_integration.rs     — Encode→decode round-trips + 1-bit error correction
 │   └── media_reconstruction.rs — Audio/video AWGN simulation + perfect reconstruction
@@ -245,6 +245,9 @@ at 01 and work down — every concept builds on the previous one.
 | 08b | `cargo run --release --example 08b_ccsds_reed_solomon` | CCSDS outer Reed-Solomon with interleaving |
 | 10 | `cargo run --release --example 10_controller_jitter -- /dev/hidrawN` | Time between a game controller's reports (Linux) |
 | 11 | `cargo run --release --example 11_hifi_crossover` | Linkwitz-Riley crossover and peak limiter |
+| 12 | `cargo run --release --example 12_telemetry_burst` | Telemetry: interleaved Reed-Solomon against a burst |
+| 13 | `cargo run --release --example 13_le_coded_link` | Wireless link: a Bluetooth LE Coded PDU block, encode to decode |
+| 14 | `cargo run --release --example 14_access_command` | Keys and cards: what FEC does and does not protect |
 
 ---
 
