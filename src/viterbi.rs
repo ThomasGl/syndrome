@@ -1203,28 +1203,56 @@ impl ViterbiDecoder {
     /// assert_eq!(dec.decode_hard(&coded), info);
     /// ```
     pub fn decode_hard(&self, coded: &[u8]) -> Vec<u8> {
+        let mut out = Vec::new();
+        self.decode_hard_into(coded, &mut out);
+        out
+    }
+
+    /// [`decode_hard`](Self::decode_hard) into a buffer the caller reuses.
+    ///
+    /// Once the decoder and `out` have seen a frame this long, the call does
+    /// not allocate.
+    ///
+    /// # Arguments
+    ///
+    /// * `coded` - As for [`decode_hard`](Self::decode_hard).
+    /// * `out` - Replaced by the decoded bits.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use syndrome::viterbi::ViterbiDecoder;
+    ///
+    /// let dec = ViterbiDecoder::new(7).unwrap();
+    /// let coded = dec.encode(&[1, 0, 1, 1]);
+    /// let mut out = Vec::with_capacity(4);
+    /// dec.decode_hard_into(&coded, &mut out);
+    /// assert_eq!(out, [1, 0, 1, 1]);
+    /// ```
+    pub fn decode_hard_into(&self, coded: &[u8], out: &mut Vec<u8>) {
         #[cfg(target_arch = "x86_64")]
         if self.trellis.n_states == 64 && crate::simd_avx2::avx2_available() {
-            return self.decode_hard_avx2(coded);
+            return self.decode_hard_avx2(coded, out);
         }
         #[cfg(target_arch = "aarch64")]
         if self.trellis.n_states == 64 {
-            return self.decode_hard_neon(coded);
+            return self.decode_hard_neon(coded, out);
         }
-        self.decode_hard_scalar(coded)
+        self.decode_hard_scalar(coded, out)
     }
 
     /// Scalar reference implementation of hard-decision decode (see
     /// [`decode_hard`](Self::decode_hard)). Kept `pub(crate)` so tests can
     /// compare it directly against [`decode_hard_avx2`](Self::decode_hard_avx2).
-    pub(crate) fn decode_hard_scalar(&self, coded: &[u8]) -> Vec<u8> {
+    pub(crate) fn decode_hard_scalar(&self, coded: &[u8], out: &mut Vec<u8>) {
         let k = self.constraint_length;
         let n_states = self.trellis.n_states;
         let t_max = coded.len() / 2;
         let tail = k.saturating_sub(1);
         let n_info = t_max.saturating_sub(tail);
         if n_info == 0 {
-            return vec![];
+            out.clear();
+            return;
         }
 
         const INF: u32 = u32::MAX / 2;
@@ -1249,7 +1277,7 @@ impl ViterbiDecoder {
             core::mem::swap(&mut cur_met, &mut nxt_met);
         }
 
-        self.traceback_from_zero(t_max, n_info, &traceback[..n_states * t_max])
+        self.traceback_from_zero(t_max, n_info, &traceback[..n_states * t_max], out);
     }
 
     /// AVX2-vectorised hard-decision decode for the K=7 (64-state) trellis.
@@ -1269,7 +1297,7 @@ impl ViterbiDecoder {
     /// `n_states == 64` and `crate::simd_avx2::avx2_available()`; exposed as
     /// `pub(crate)` for the equivalence tests, which perform the same check.
     #[cfg(target_arch = "x86_64")]
-    pub(crate) fn decode_hard_avx2(&self, coded: &[u8]) -> Vec<u8> {
+    pub(crate) fn decode_hard_avx2(&self, coded: &[u8], out: &mut Vec<u8>) {
         debug_assert_eq!(self.trellis.n_states, 64, "AVX2 ACS path requires K=7");
         let k = self.constraint_length;
         let n_states = self.trellis.n_states;
@@ -1277,7 +1305,8 @@ impl ViterbiDecoder {
         let tail = k.saturating_sub(1);
         let n_info = t_max.saturating_sub(tail);
         if n_info == 0 {
-            return vec![];
+            out.clear();
+            return;
         }
 
         // Generous headroom sentinel; see doc comment above for why `i32`
@@ -1308,7 +1337,7 @@ impl ViterbiDecoder {
             core::mem::swap(&mut cur_met, &mut nxt_met);
         }
 
-        self.traceback_from_zero(t_max, n_info, &traceback[..n_states * t_max])
+        self.traceback_from_zero(t_max, n_info, &traceback[..n_states * t_max], out);
     }
 
     /// NEON-vectorised hard-decision decode for the K=7 (64-state) trellis.
@@ -1325,7 +1354,7 @@ impl ViterbiDecoder {
     /// which perform the same check. NEON is mandatory on AArch64, so no
     /// runtime feature check is needed here (unlike the AVX2 path).
     #[cfg(target_arch = "aarch64")]
-    pub(crate) fn decode_hard_neon(&self, coded: &[u8]) -> Vec<u8> {
+    pub(crate) fn decode_hard_neon(&self, coded: &[u8], out: &mut Vec<u8>) {
         debug_assert_eq!(self.trellis.n_states, 64, "NEON ACS path requires K=7");
         let k = self.constraint_length;
         let n_states = self.trellis.n_states;
@@ -1333,7 +1362,8 @@ impl ViterbiDecoder {
         let tail = k.saturating_sub(1);
         let n_info = t_max.saturating_sub(tail);
         if n_info == 0 {
-            return vec![];
+            out.clear();
+            return;
         }
 
         // Generous headroom sentinel; see `decode_hard_avx2`'s doc comment
@@ -1364,7 +1394,7 @@ impl ViterbiDecoder {
             core::mem::swap(&mut cur_met, &mut nxt_met);
         }
 
-        self.traceback_from_zero(t_max, n_info, &traceback[..n_states * t_max])
+        self.traceback_from_zero(t_max, n_info, &traceback[..n_states * t_max], out);
     }
 
     /// Soft-decision Viterbi decode (max-log-MAP branch metric).
@@ -1397,28 +1427,57 @@ impl ViterbiDecoder {
     /// assert_eq!(dec.decode_soft(&llr), info);
     /// ```
     pub fn decode_soft(&self, llr: &[f32]) -> Vec<u8> {
+        let mut out = Vec::new();
+        self.decode_soft_into(llr, &mut out);
+        out
+    }
+
+    /// [`decode_soft`](Self::decode_soft) into a buffer the caller reuses.
+    ///
+    /// Once the decoder and `out` have seen a frame this long, the call does
+    /// not allocate.
+    ///
+    /// # Arguments
+    ///
+    /// * `llr` - As for [`decode_soft`](Self::decode_soft).
+    /// * `out` - Replaced by the decoded bits.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use syndrome::viterbi::ViterbiDecoder;
+    ///
+    /// let dec = ViterbiDecoder::new(7).unwrap();
+    /// let coded = dec.encode(&[1, 0, 1, 1]);
+    /// let llr: Vec<f32> = coded.iter().map(|&b| if b == 0 { 1.0 } else { -1.0 }).collect();
+    /// let mut out = Vec::with_capacity(4);
+    /// dec.decode_soft_into(&llr, &mut out);
+    /// assert_eq!(out, [1, 0, 1, 1]);
+    /// ```
+    pub fn decode_soft_into(&self, llr: &[f32], out: &mut Vec<u8>) {
         #[cfg(target_arch = "x86_64")]
         if self.trellis.n_states == 64 && crate::simd_avx2::avx2_available() {
-            return self.decode_soft_avx2(llr);
+            return self.decode_soft_avx2(llr, out);
         }
         #[cfg(target_arch = "aarch64")]
         if self.trellis.n_states == 64 {
-            return self.decode_soft_neon(llr);
+            return self.decode_soft_neon(llr, out);
         }
-        self.decode_soft_scalar(llr)
+        self.decode_soft_scalar(llr, out)
     }
 
     /// Scalar reference implementation of soft-decision decode (see
     /// [`decode_soft`](Self::decode_soft)). Kept `pub(crate)` so tests can
     /// compare it directly against [`decode_soft_avx2`](Self::decode_soft_avx2).
-    pub(crate) fn decode_soft_scalar(&self, llr: &[f32]) -> Vec<u8> {
+    pub(crate) fn decode_soft_scalar(&self, llr: &[f32], out: &mut Vec<u8>) {
         let k = self.constraint_length;
         let n_states = self.trellis.n_states;
         let t_max = llr.len() / 2;
         let tail = k.saturating_sub(1);
         let n_info = t_max.saturating_sub(tail);
         if n_info == 0 {
-            return vec![];
+            out.clear();
+            return;
         }
 
         let mut scratch = self.scratch.borrow_mut();
@@ -1444,7 +1503,7 @@ impl ViterbiDecoder {
             core::mem::swap(&mut cur_met, &mut nxt_met);
         }
 
-        self.traceback_from_zero(t_max, n_info, &traceback[..n_states * t_max])
+        self.traceback_from_zero(t_max, n_info, &traceback[..n_states * t_max], out);
     }
 
     /// AVX2-vectorised soft-decision (max-log-MAP) decode for the K=7
@@ -1463,7 +1522,7 @@ impl ViterbiDecoder {
     /// `n_states == 64` and `crate::simd_avx2::avx2_available()`; exposed as
     /// `pub(crate)` for the equivalence tests, which perform the same check.
     #[cfg(target_arch = "x86_64")]
-    pub(crate) fn decode_soft_avx2(&self, llr: &[f32]) -> Vec<u8> {
+    pub(crate) fn decode_soft_avx2(&self, llr: &[f32], out: &mut Vec<u8>) {
         debug_assert_eq!(self.trellis.n_states, 64, "AVX2 ACS path requires K=7");
         let k = self.constraint_length;
         let n_states = self.trellis.n_states;
@@ -1471,7 +1530,8 @@ impl ViterbiDecoder {
         let tail = k.saturating_sub(1);
         let n_info = t_max.saturating_sub(tail);
         if n_info == 0 {
-            return vec![];
+            out.clear();
+            return;
         }
 
         let bfly = &self.trellis.bfly;
@@ -1517,7 +1577,7 @@ impl ViterbiDecoder {
             core::mem::swap(&mut cur_met, &mut nxt_met);
         }
 
-        self.traceback_from_zero(t_max, n_info, &traceback[..n_states * t_max])
+        self.traceback_from_zero(t_max, n_info, &traceback[..n_states * t_max], out);
     }
 
     /// NEON-vectorised soft-decision (max-log-MAP) decode for the K=7
@@ -1533,7 +1593,7 @@ impl ViterbiDecoder {
     /// which perform the same check. NEON is mandatory on AArch64, so no
     /// runtime feature check is needed here (unlike the AVX2 path).
     #[cfg(target_arch = "aarch64")]
-    pub(crate) fn decode_soft_neon(&self, llr: &[f32]) -> Vec<u8> {
+    pub(crate) fn decode_soft_neon(&self, llr: &[f32], out: &mut Vec<u8>) {
         debug_assert_eq!(self.trellis.n_states, 64, "NEON ACS path requires K=7");
         let k = self.constraint_length;
         let n_states = self.trellis.n_states;
@@ -1541,7 +1601,8 @@ impl ViterbiDecoder {
         let tail = k.saturating_sub(1);
         let n_info = t_max.saturating_sub(tail);
         if n_info == 0 {
-            return vec![];
+            out.clear();
+            return;
         }
 
         let bfly = &self.trellis.bfly;
@@ -1583,7 +1644,7 @@ impl ViterbiDecoder {
             core::mem::swap(&mut cur_met, &mut nxt_met);
         }
 
-        self.traceback_from_zero(t_max, n_info, &traceback[..n_states * t_max])
+        self.traceback_from_zero(t_max, n_info, &traceback[..n_states * t_max], out);
     }
 
     /// Hard-decision Viterbi decode of a **tail-biting** frame (LTE
@@ -2110,9 +2171,16 @@ impl ViterbiDecoder {
     ///
     /// `t_max` trellis steps; `n_info` is how many decoded bits to keep
     /// (steps 0..n_info); tail steps (n_info..t_max) are discarded.
-    fn traceback_from_zero(&self, t_max: usize, n_info: usize, traceback: &[u16]) -> Vec<u8> {
+    fn traceback_from_zero(
+        &self,
+        t_max: usize,
+        n_info: usize,
+        traceback: &[u16],
+        decoded: &mut Vec<u8>,
+    ) {
         let n_states = self.trellis.n_states;
-        let mut decoded = vec![0u8; n_info];
+        decoded.clear();
+        decoded.resize(n_info, 0);
         let mut s = 0usize; // zero-terminated: start traceback at state 0
 
         for t in (0..t_max).rev() {
@@ -2128,7 +2196,6 @@ impl ViterbiDecoder {
             }
             s = ps;
         }
-        decoded
     }
 
     /// Trace back `t_max` steps from `start_state` through a `traceback`
@@ -2328,8 +2395,10 @@ mod tests {
                     base + noise
                 })
                 .collect();
-            let scalar = dec.decode_soft_scalar(&llr);
-            let avx2 = dec.decode_soft_avx2(&llr);
+            let mut scalar = Vec::new();
+            dec.decode_soft_scalar(&llr, &mut scalar);
+            let mut avx2 = Vec::new();
+            dec.decode_soft_avx2(&llr, &mut avx2);
             assert_eq!(
                 scalar, avx2,
                 "trial {trial} (len={len}) soft decode mismatch between scalar and AVX2"
@@ -2358,8 +2427,10 @@ mod tests {
                     *bit ^= 1;
                 }
             }
-            let scalar = dec.decode_hard_scalar(&coded);
-            let avx2 = dec.decode_hard_avx2(&coded);
+            let mut scalar = Vec::new();
+            dec.decode_hard_scalar(&coded, &mut scalar);
+            let mut avx2 = Vec::new();
+            dec.decode_hard_avx2(&coded, &mut avx2);
             assert_eq!(
                 scalar, avx2,
                 "trial {trial} (len={len}) hard decode mismatch between scalar and AVX2"
@@ -2397,8 +2468,10 @@ mod tests {
                     base + noise
                 })
                 .collect();
-            let scalar = dec.decode_soft_scalar(&llr);
-            let neon = dec.decode_soft_neon(&llr);
+            let mut scalar = Vec::new();
+            dec.decode_soft_scalar(&llr, &mut scalar);
+            let mut neon = Vec::new();
+            dec.decode_soft_neon(&llr, &mut neon);
             assert_eq!(
                 scalar, neon,
                 "trial {trial} (len={len}) soft decode mismatch between scalar and NEON"
@@ -2423,8 +2496,10 @@ mod tests {
                     *bit ^= 1;
                 }
             }
-            let scalar = dec.decode_hard_scalar(&coded);
-            let neon = dec.decode_hard_neon(&coded);
+            let mut scalar = Vec::new();
+            dec.decode_hard_scalar(&coded, &mut scalar);
+            let mut neon = Vec::new();
+            dec.decode_hard_neon(&coded, &mut neon);
             assert_eq!(
                 scalar, neon,
                 "trial {trial} (len={len}) hard decode mismatch between scalar and NEON"

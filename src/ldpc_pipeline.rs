@@ -540,12 +540,17 @@ impl LdpcPipeline {
 
     /// Return a completed (or abandoned) frame to the free list.
     ///
-    /// The frame is consumed. A frame acquired from a different pipeline is
-    /// discarded, and the pipeline it came from permanently loses that slot.
-    pub fn release(&mut self, frame: LdpcFrame) {
-        if Arc::ptr_eq(&frame.pool, &self.pool) {
-            self.free_list.push(frame.slot_idx);
+    /// # Returns
+    ///
+    /// `None` once the slot is free again. A frame acquired from a different
+    /// pipeline comes back as `Some`, so it can be released to its owner.
+    /// Dropping it instead loses that slot for good.
+    pub fn release(&mut self, frame: LdpcFrame) -> Option<LdpcFrame> {
+        if !Arc::ptr_eq(&frame.pool, &self.pool) {
+            return Some(frame);
         }
+        self.free_list.push(frame.slot_idx);
+        None
     }
 }
 
@@ -693,7 +698,8 @@ mod tests {
         let mut foreign = b.submit(foreign).expect_err("foreign frame accepted");
         drop(a);
         foreign.llr_mut()[0] = 1.0;
-        b.release(foreign);
+        let foreign = b.release(foreign).expect("foreign frame accepted");
+        drop(foreign);
         assert_eq!(b.free_list.len(), POOL_SIZE);
     }
 

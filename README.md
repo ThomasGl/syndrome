@@ -5,7 +5,7 @@
 [![docs.rs](https://img.shields.io/docsrs/syndrome)](https://docs.rs/syndrome)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
 [![Rust](https://img.shields.io/badge/rust-1.97%2B-orange.svg)](https://www.rust-lang.org/)
-[![Tests](https://img.shields.io/badge/tests-527%20passing-brightgreen)](tests/)
+[![Tests](https://img.shields.io/badge/tests-530%20passing-brightgreen)](tests/)
 [![Examples](https://img.shields.io/badge/examples-14%20runnable-brightgreen)](examples/)
 [![5G NR](https://img.shields.io/badge/5G%20NR-TS%2038.212-blue)](src/transport_block.rs)
 [![Wi-Fi 7](https://img.shields.io/badge/Wi--Fi%207-802.11be-blue)](src/wifi.rs)
@@ -41,7 +41,7 @@ see [`bench/README.md`](bench/README.md#ldpc-convergence-gif) to regenerate.*
 | **Algorithms** | 9 cores: Hamming, Golay, BCH, Reed-Solomon, Viterbi, Turbo, QC-LDPC LOMS, Polar SC/CA-SCL, CRC family |
 | **SIMD** | AVX2 kernels in LDPC, RS, Viterbi, and Turbo (x86-64, runtime-detected, scalar-equivalence-tested); GFNI-accelerated GF(256) multiply for RS where available, AVX2 VPSHUFB nibble-table fallback elsewhere; NEON (AArch64) |
 | **Concurrency** | Lock-free SPSC ring buffer, multi-worker LDPC pipeline, per-core affinity |
-| **Tests** | 527 across unit (incl. multi-threaded SPSC stress + exhaustive Hamming H-matrix proof + exhaustive GFNI bit-matrix proof + χ² channel-normality test), integration (5G NR + Wi-Fi), LDPC offset-β validation, media reconstruction, reference vectors, robustness, and doctests — run `cargo test --all` for the current per-category split (it shifts release to release) |
+| **Tests** | 530 across unit (incl. multi-threaded SPSC stress + exhaustive Hamming H-matrix proof + exhaustive GFNI bit-matrix proof + χ² channel-normality test), integration (5G NR + Wi-Fi), LDPC offset-β validation, media reconstruction, reference vectors, robustness, and doctests — run `cargo test --all` for the current per-category split (it shifts release to release) |
 | **Examples** | 14 runnable, heavily-commented teaching examples (`cargo run --example …`) |
 | **Allocations** | Zero heap allocation inside the LDPC decode loop |
 | **Benchmarks** | RS: ~162/90 Gbit/s encode/decode (GFNI, AVX2 VPSHUFB fallback), LDPC: ~219 Melem/s · all numbers from running code |
@@ -424,7 +424,7 @@ loop {
 
 ## 4. Test Suite
 
-### 4.1 Component coverage (527 tests passing on x86-64)
+### 4.1 Component coverage (530 tests passing on x86-64)
 
 | Category | Count | Location |
 |---|---|---|
@@ -439,9 +439,10 @@ loop {
 | Reference-vector conformance (published known answers) | 14 | `tests/reference_vectors.rs` |
 | Robustness (hostile/degenerate inputs, no panics) | 38 | `tests/robustness.rs` |
 | Rustdoc LaTeX survives markdown's escape pass (+ real KaTeX parse when installed) | 4 | `tests/doc_math.rs` |
+| Allocation count on warm Viterbi and CCSDS decoding | 1 | `tests/zero_alloc.rs` |
 | SPSC memory-ordering model check (loom, exhaustive) | 5 — not counted above; needs `--cfg loom` | `tests/loom_spsc.rs` |
 | Miri over the non-SIMD `unsafe` (SPSC ring, LDPC frame pool) | 19 of the unit tests above, re-run under `cargo miri` | `spsc_queue`, `ldpc_pipeline` |
-| Doctests | 146 | `///` examples in all public API |
+| Doctests | 148 | `///` examples in all public API |
 
 Two suites deserve a note. The **reference-vector suite** pins each codec to
 *external* ground truth — CRC polynomials against the reveng catalogue,

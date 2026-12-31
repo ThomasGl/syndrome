@@ -524,13 +524,17 @@ pub struct Consumer<R> {
 }
 
 impl<T: Copy, const N: usize, R: Deref<Target = SpscRing<T, N>>> Producer<R> {
-    /// Same contract as [`SpscRing::try_push`].
+    /// Pushes one item, returning it as `Err` if the ring is full.
+    ///
+    /// Same contract as [`SpscRing::try_push`], which has an example.
     pub fn try_push(&mut self, item: T) -> Result<(), T> {
         // SAFETY: this is the only producer and `&mut self` makes the call unique.
         unsafe { self.ring.try_push_shared(item) }
     }
 
-    /// Same contract as [`SpscRing::push_slice`].
+    /// Pushes the leading items that fit and returns how many were taken.
+    ///
+    /// Same contract as [`SpscRing::push_slice`], which has an example.
     pub fn push_slice(&mut self, items: &[T]) -> usize {
         // SAFETY: this is the only producer and `&mut self` makes the call unique.
         unsafe { self.ring.push_slice_shared(items) }
@@ -543,13 +547,17 @@ impl<T: Copy, const N: usize, R: Deref<Target = SpscRing<T, N>>> Producer<R> {
 }
 
 impl<T: Copy, const N: usize, R: Deref<Target = SpscRing<T, N>>> Consumer<R> {
-    /// Same contract as [`SpscRing::try_pop`].
+    /// Pops the oldest item, or returns `None` if the ring is empty.
+    ///
+    /// Same contract as [`SpscRing::try_pop`], which has an example.
     pub fn try_pop(&mut self) -> Option<T> {
         // SAFETY: this is the only consumer and `&mut self` makes the call unique.
         unsafe { self.ring.try_pop_shared() }
     }
 
-    /// Same contract as [`SpscRing::pop_slice`].
+    /// Pops into the front of `out` and returns how many items were written.
+    ///
+    /// Same contract as [`SpscRing::pop_slice`], which has an example.
     pub fn pop_slice(&mut self, out: &mut [T]) -> usize {
         // SAFETY: this is the only consumer and `&mut self` makes the call unique.
         unsafe { self.ring.pop_slice_shared(out) }

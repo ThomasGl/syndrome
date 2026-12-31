@@ -138,7 +138,7 @@ syndrome targets different vectorization pathways per platform tier:
 
 | Hardware tier | Architecture | Vectorization pathway | Memory constraints |
 |---|---|---|---|
-| Edge / IoT MCU (Arduino, STM32) | ARM Cortex-M | scalar, `#![no_std]`-compatible core | Zero heap allocations; fixed stack arrays |
+| Edge / IoT MCU (Arduino, STM32) | ARM Cortex-M | scalar, `#![no_std]`-compatible core | Needs a heap allocator; decode scratch is reused between calls |
 | SBC gateway (Raspberry Pi 4/5) | ARM Cortex-A (aarch64) | NEON via `core::arch::aarch64` intrinsics | Thread affinity pinned to performance cores |
 | Desktop / cloud RAN (AMD, Intel) | x86_64 | AVX2 via `core::arch::x86_64` intrinsics, runtime-detected | Ring-buffered, cache-line-padded queues |
 

@@ -9,6 +9,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- `ViterbiDecoder::decode_hard_into` and `decode_soft_into`, which reuse the
+  caller's output buffer.
 - `bluetooth::le_crc24` and `bluetooth::le_whiten` for LE packets.
 - `SpscRing::split` and `SpscRing::channel`, returning the single producer and
   consumer (exported as `SpscProducer` and `SpscConsumer`).
@@ -22,7 +24,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `channel()` to get its single producer and single consumer.
 - **Breaking:** sharing an `SpscRing<T, N>` between threads requires `T: Send`.
 - `LdpcPipeline::submit` returns a frame from another pipeline as `Err`, and
-  `release` discards it (its own pipeline loses that slot).
+  `release` hands it back as `Some`.
+- **Breaking:** `LdpcPipeline::release` returns `Option<LdpcFrame>`.
 
 ### Fixed
 
