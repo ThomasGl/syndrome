@@ -32,7 +32,7 @@ fn main() {
     println!("QC-LDPC hard decisions: {} bits", hard_output.len());
 
     // Lock-free SPSC queue example.
-    let queue = SpscRing::<u32, 8>::new();
+    let mut queue = SpscRing::<u32, 8>::new();
     queue.try_push(0).unwrap();
     if let Some(value) = queue.try_pop() {
         println!("SPSC pop: {}", value);

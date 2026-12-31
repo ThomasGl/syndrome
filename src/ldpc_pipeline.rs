@@ -92,7 +92,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::thread::{self, JoinHandle};
 
 use crate::qc_ldpc::QcLdpcDecoder;
-use crate::spsc_queue::SpscRing;
+use crate::spsc_queue::{Consumer, Producer, SpscRing};
 
 // Power-of-two pool; also used as the SPSC ring capacity.
 const POOL_SIZE: usize = 16;
@@ -113,34 +113,33 @@ struct FrameSlot {
     tag: usize,
 }
 
-/// A pointer to a pool slot that is allowed to cross a thread boundary.
+/// Owner of the slot allocations, shared by the pipeline, its workers and
+/// every outstanding [`LdpcFrame`], so a slot lives as long as anything can
+/// still reach it.
 ///
-/// # Why this is a newtype and not a `usize`
-///
-/// The workers need the slot addresses, and a raw pointer is not `Send`, so an
-/// earlier version collected them as `Vec<usize>` and cast back with
-/// `ptr as *mut FrameSlot` inside the worker. That compiles, runs, and is
-/// **undefined behaviour**: an integer-to-pointer round trip discards the
-/// pointer's provenance, and the reborrow in the worker then has no claim to
-/// the allocation it names. Miri rejects it outright — "trying to retag from
-/// `<wildcard>` for Unique permission ... no exposed tags have suitable
-/// permission in the borrow stack" — and it is exactly the kind of defect no
-/// amount of testing finds, because the generated code is what the author
-/// intended and the program behaves correctly under every compiler that exists
-/// today.
-///
-/// Wrapping the pointer instead keeps its provenance intact, and moves the
-/// `Send` assertion to where it can be justified in one place.
-#[derive(Clone, Copy)]
-struct SlotPtr(*mut FrameSlot);
+/// The slots are held as the raw pointers returned by `Box::into_raw` and are
+/// never re-borrowed as a whole, which keeps each pointer's provenance intact.
+struct Pool {
+    slots: Vec<*mut FrameSlot>,
+}
 
-// SAFETY: the pointer targets a `Box<FrameSlot>` in `LdpcPipeline::pool`,
-// which is allocated before any worker starts and dropped only after every
-// worker has joined (see `Drop`), so it is valid for the whole of a worker's
-// life. The frame protocol gives at most one thread access to any given slot
-// at a time: a slot index reaches a worker only through that worker's work
-// ring, and returns only through its done ring.
-unsafe impl Send for SlotPtr {}
+// SAFETY: `Pool` only hands out addresses. The frame protocol gives at most one
+// owner (an `LdpcFrame` or a worker) access to a given slot at a time: an index
+// reaches a worker only through its work ring and returns only through its done
+// ring, and `submit`/`release` reject frames that belong to another pool.
+unsafe impl Send for Pool {}
+// SAFETY: as above; `&Pool` exposes no access to slot contents by itself.
+unsafe impl Sync for Pool {}
+
+impl Drop for Pool {
+    fn drop(&mut self) {
+        for &slot in &self.slots {
+            // SAFETY: each pointer came from `Box::into_raw` and is freed once,
+            // after the last `Arc<Pool>` holder is gone.
+            drop(unsafe { Box::from_raw(slot) });
+        }
+    }
+}
 
 /// A borrowed decode slot.  Obtained via [`LdpcPipeline::acquire`].
 ///
@@ -149,33 +148,34 @@ unsafe impl Send for SlotPtr {}
 /// frame via [`LdpcPipeline::try_recv`], read results from [`LdpcFrame::hard`], then
 /// return the slot with [`LdpcPipeline::release`].
 ///
-/// # Ownership invariant
+/// # Ownership
 ///
-/// Each `LdpcFrame` must be consumed by either `submit` **or** `release`
-/// before the pipeline is dropped.  Dropping an `LdpcFrame` without
-/// returning it leaks the pool slot (it will never be reused).
+/// Each `LdpcFrame` should be consumed by either [`LdpcPipeline::submit`] or
+/// [`LdpcPipeline::release`]. Dropping one without returning it leaks the pool
+/// slot (it will never be reused). A frame keeps its slot memory alive, so it
+/// stays valid even after the pipeline is dropped.
 pub struct LdpcFrame {
     slot_idx: usize,
     ptr: *mut FrameSlot,
+    pool: Arc<Pool>,
 }
 
-// SAFETY: `LdpcFrame` is transferred to the worker thread only via the work
-// ring, which enforces single-owner semantics. The raw pointer is valid for
-// the lifetime of the pool Vec (which outlives the worker threads — see Drop).
+// SAFETY: `LdpcFrame` is the unique owner of its slot until it is consumed, and
+// `pool` keeps the allocation behind `ptr` alive for as long as the frame.
 unsafe impl Send for LdpcFrame {}
 
 impl LdpcFrame {
     /// Mutable view of the LLR input buffer. Write channel LLRs here before
     /// calling [`LdpcPipeline::submit`].
     pub fn llr_mut(&mut self) -> &mut [f32] {
-        // SAFETY: exclusive access is guaranteed by the pool protocol.
+        // SAFETY: the frame owns its slot and `pool` keeps it alive.
         unsafe { &mut (*self.ptr).llr }
     }
 
     /// Read the hard-decision decode output. Valid only after receiving via
     /// [`LdpcPipeline::try_recv`].
     pub fn hard(&self) -> &[u8] {
-        // SAFETY: exclusive access is guaranteed by the pool protocol.
+        // SAFETY: the frame owns its slot and `pool` keeps it alive.
         unsafe { &(*self.ptr).hard }
     }
 
@@ -191,7 +191,7 @@ impl LdpcFrame {
     /// across frames rather than assuming every frame consumed the full
     /// configured iteration count.
     pub fn iterations_used(&self) -> usize {
-        // SAFETY: exclusive access is guaranteed by the pool protocol.
+        // SAFETY: the frame owns its slot and `pool` keeps it alive.
         unsafe { (*self.ptr).iterations_used }
     }
 
@@ -215,14 +215,14 @@ impl LdpcFrame {
     /// * `tag` - Any value meaningful to the caller. The pipeline never reads
     ///   it.
     pub fn set_tag(&mut self, tag: usize) {
-        // SAFETY: exclusive access is guaranteed by the pool protocol.
+        // SAFETY: the frame owns its slot and `pool` keeps it alive.
         unsafe { (*self.ptr).tag = tag };
     }
 
     /// The identifier set by [`LdpcFrame::set_tag`] before submission, or `0`
     /// if none was set.
     pub fn tag(&self) -> usize {
-        // SAFETY: exclusive access is guaranteed by the pool protocol.
+        // SAFETY: the frame owns its slot and `pool` keeps it alive.
         unsafe { (*self.ptr).tag }
     }
 }
@@ -286,32 +286,14 @@ fn pick_worker(outstanding: &[usize], cursor: usize) -> usize {
 ///
 /// See [module-level documentation](self) for the frame lifecycle.
 pub struct LdpcPipeline {
-    /// Pre-allocated slot pool; never reallocated after construction. Each slot
-    /// is individually boxed so its address is stable even if the outer `Vec`
-    /// were ever resized — the workers hold raw `*mut FrameSlot` into these
-    /// allocations, so per-element address stability is a safety requirement
-    /// (hence `clippy::vec_box` is intentional here, not a missed simplification).
-    #[allow(clippy::vec_box, dead_code)]
-    pool: Vec<Box<FrameSlot>>,
-    /// The single set of pointers into `pool`, derived once at construction
-    /// and shared verbatim with the workers.
-    ///
-    /// Both sides of the protocol must reach a slot through *this* vector and
-    /// never by re-borrowing `pool`. Taking a fresh `&mut` from
-    /// `pool[idx]` — which `acquire` and `try_recv` used to do — creates a new
-    /// borrow that invalidates the pointer the workers are holding, even
-    /// though nothing reads through it at that instant. Miri catches it as a
-    /// retag against a tag that is no longer in the borrow stack; the
-    /// generated code is unaffected today, which is precisely why no test
-    /// could. `pool` therefore does nothing after construction but own the
-    /// allocations and free them in `Drop`.
-    slot_ptrs: Vec<SlotPtr>,
+    /// Pre-allocated slots, never reallocated after construction.
+    pool: Arc<Pool>,
     /// Slot indices available to the caller (main-thread-only, no concurrency).
     free_list: Vec<usize>,
     /// Per-worker work rings: caller → worker[i].
-    work_rings: Vec<Arc<SpscRing<usize, POOL_SIZE>>>,
+    work_rings: Vec<Producer<Arc<SpscRing<usize, POOL_SIZE>>>>,
     /// Per-worker done rings: worker[i] → caller.
-    done_rings: Vec<Arc<SpscRing<usize, POOL_SIZE>>>,
+    done_rings: Vec<Consumer<Arc<SpscRing<usize, POOL_SIZE>>>>,
     n_workers: usize,
     /// Rotating cursor used to break ties in [`pick_worker`], so equally
     /// loaded workers are chosen in turn rather than always the lowest index.
@@ -378,27 +360,20 @@ impl LdpcPipeline {
         let n_scr = decoder.required_layer_buffer();
 
         // Allocate all frame slots up front.
-        let mut pool: Vec<Box<FrameSlot>> = (0..POOL_SIZE)
-            .map(|_| {
-                Box::new(FrameSlot {
-                    llr: vec![0.0f32; n],
-                    edge_r: vec![0.0f32; n_edge],
-                    scratch: vec![0.0f32; n_scr],
-                    hard: vec![0u8; n],
-                    iterations_used: 0,
-                    tag: 0,
+        let pool = Arc::new(Pool {
+            slots: (0..POOL_SIZE)
+                .map(|_| {
+                    Box::into_raw(Box::new(FrameSlot {
+                        llr: vec![0.0f32; n],
+                        edge_r: vec![0.0f32; n_edge],
+                        scratch: vec![0.0f32; n_scr],
+                        hard: vec![0u8; n],
+                        iterations_used: 0,
+                        tag: 0,
+                    }))
                 })
-            })
-            .collect();
-
-        // Slot addresses for the workers. Taken from `&mut` so each pointer
-        // carries write provenance, and kept as pointers rather than integers
-        // — see `SlotPtr` for why the integer round trip was undefined
-        // behaviour.
-        let pool_ptrs: Vec<SlotPtr> = pool
-            .iter_mut()
-            .map(|b| SlotPtr(b.as_mut() as *mut FrameSlot))
-            .collect();
+                .collect(),
+        });
 
         let stop_flag = Arc::new(AtomicBool::new(false));
         let mut work_rings = Vec::with_capacity(n_workers);
@@ -406,13 +381,11 @@ impl LdpcPipeline {
         let mut workers = Vec::with_capacity(n_workers);
 
         for wi in 0..n_workers {
-            let work_ring = Arc::new(SpscRing::<usize, POOL_SIZE>::new());
-            let done_ring = Arc::new(SpscRing::<usize, POOL_SIZE>::new());
+            let (work_tx, mut work_rx) = SpscRing::<usize, POOL_SIZE>::channel();
+            let (mut done_tx, done_rx) = SpscRing::<usize, POOL_SIZE>::channel();
 
-            let work_rx = Arc::clone(&work_ring);
-            let done_tx = Arc::clone(&done_ring);
             let stop = Arc::clone(&stop_flag);
-            let ptrs = pool_ptrs.clone();
+            let slots = Arc::clone(&pool);
             // Each worker gets its own decoder clone so there is no data sharing
             // on the (mutable) decode scratch.
             let dec: QcLdpcDecoder = decoder.clone();
@@ -432,7 +405,7 @@ impl LdpcPipeline {
                             // carries pool indices. The frame protocol ensures we
                             // are the only thread touching this slot until it is
                             // pushed to the done ring below.
-                            let SlotPtr(raw) = ptrs[idx];
+                            let raw = slots.slots[idx];
                             let slot = unsafe { &mut *raw };
 
                             // decode_layered_offset_min_sum zeroes edge_r itself at
@@ -464,8 +437,8 @@ impl LdpcPipeline {
                 })
                 .expect("failed to spawn ldpc-worker thread");
 
-            work_rings.push(work_ring);
-            done_rings.push(done_ring);
+            work_rings.push(work_tx);
+            done_rings.push(done_rx);
             workers.push(handle);
         }
 
@@ -473,7 +446,6 @@ impl LdpcPipeline {
 
         Self {
             pool,
-            slot_ptrs: pool_ptrs,
             free_list,
             work_rings,
             done_rings,
@@ -498,14 +470,8 @@ impl LdpcPipeline {
     /// flight (caller is submitting faster than the workers can decode).
     pub fn acquire(&mut self) -> Option<LdpcFrame> {
         let idx = self.free_list.pop()?;
-        // SAFETY: `idx` came off the free list, so no worker holds this slot.
-        // The pointer comes from `slot_ptrs` rather than a fresh borrow of
-        // `pool` — see that field for why re-borrowing would be undefined
-        // behaviour.
-        Some(LdpcFrame {
-            slot_idx: idx,
-            ptr: self.slot_ptrs[idx].0,
-        })
+        // `idx` came off the free list, so no worker holds this slot.
+        Some(self.frame(idx))
     }
 
     /// Submit a frame for decoding, dispatching to the least loaded worker.
@@ -532,8 +498,13 @@ impl LdpcPipeline {
     ///
     /// # Errors
     ///
-    /// Returns the frame unchanged if the target worker's ring is full.
+    /// Returns the frame unchanged if the target worker's ring is full, or if
+    /// it was acquired from a different pipeline. Retrying cannot succeed
+    /// in the second case.
     pub fn submit(&mut self, frame: LdpcFrame) -> Result<(), LdpcFrame> {
+        if !Arc::ptr_eq(&frame.pool, &self.pool) {
+            return Err(frame);
+        }
         let idx = frame.slot_idx;
         let wi = pick_worker(&self.outstanding, self.next_submit);
         if self.work_rings[wi].try_push(idx).is_err() {
@@ -549,30 +520,32 @@ impl LdpcPipeline {
     /// Poll for a completed frame without blocking. Checks all done rings in
     /// order and returns the first available completed frame.
     pub fn try_recv(&mut self) -> Option<LdpcFrame> {
-        for (wi, done) in self.done_rings.iter().enumerate() {
-            if let Some(idx) = done.try_pop() {
+        for wi in 0..self.n_workers {
+            if let Some(idx) = self.done_rings[wi].try_pop() {
                 self.outstanding[wi] = self.outstanding[wi].saturating_sub(1);
-                // SAFETY: `idx` came out of a done ring, so it is a pool index
-                // and its slot is no longer owned by any worker. As in
-                // `acquire`, the pointer comes from `slot_ptrs` — deriving it
-                // from a fresh borrow of `pool`, as this once did, invalidates
-                // the pointer the workers hold.
-                return Some(LdpcFrame {
-                    slot_idx: idx,
-                    ptr: self.slot_ptrs[idx].0,
-                });
+                // `idx` came out of a done ring, so no worker owns it any more.
+                return Some(self.frame(idx));
             }
         }
         None
     }
 
+    fn frame(&self, idx: usize) -> LdpcFrame {
+        LdpcFrame {
+            slot_idx: idx,
+            ptr: self.pool.slots[idx],
+            pool: Arc::clone(&self.pool),
+        }
+    }
+
     /// Return a completed (or abandoned) frame to the free list.
     ///
-    /// The frame is consumed: the caller must not use it after this call.
+    /// The frame is consumed. A frame acquired from a different pipeline is
+    /// discarded, and the pipeline it came from permanently loses that slot.
     pub fn release(&mut self, frame: LdpcFrame) {
-        // Consumes the frame; `LdpcFrame` has no `Drop`, so dropping it is a no-op.
-        let idx = frame.slot_idx;
-        self.free_list.push(idx);
+        if Arc::ptr_eq(&frame.pool, &self.pool) {
+            self.free_list.push(frame.slot_idx);
+        }
     }
 }
 
@@ -581,8 +554,6 @@ impl Drop for LdpcPipeline {
         // Signal all workers to exit after draining any in-flight frames.
         self.stop_flag.store(true, Ordering::Release);
         for handle in self.workers.drain(..) {
-            // Joining ensures each worker has released all pool_ptrs before
-            // the pool Vec is dropped below.
             handle.join().ok();
         }
     }
@@ -709,6 +680,22 @@ mod tests {
 
     use super::*;
     use crate::qc_ldpc::{BaseGraph, QcLdpcDecoder};
+
+    /// A frame outlives its pipeline without touching freed memory, and a
+    /// frame from one pipeline is refused by another. Miri checks the first.
+    #[test]
+    fn frames_stay_valid_and_cannot_cross_pipelines() {
+        let small = || QcLdpcDecoder::with_lifting_size(BaseGraph::Bg2, 2, 0.25).unwrap();
+        let mut a = LdpcPipeline::with_workers(small(), 1, 1);
+        let mut b = LdpcPipeline::with_workers(small(), 1, 1);
+
+        let foreign = a.acquire().unwrap();
+        let mut foreign = b.submit(foreign).expect_err("foreign frame accepted");
+        drop(a);
+        foreign.llr_mut()[0] = 1.0;
+        b.release(foreign);
+        assert_eq!(b.free_list.len(), POOL_SIZE);
+    }
 
     #[test]
     fn pipeline_roundtrip_single_frame() {

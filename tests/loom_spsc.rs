@@ -66,7 +66,6 @@
 
 #![cfg(loom)]
 
-use loom::sync::Arc;
 use loom::thread;
 use syndrome::spsc_queue::SpscRing;
 
@@ -95,8 +94,7 @@ const CAP: usize = 2;
 #[test]
 fn single_item_handoff_has_no_race() {
     loom::model(|| {
-        let ring: Arc<SpscRing<u32, CAP>> = Arc::new(SpscRing::new());
-        let producer = ring.clone();
+        let (mut producer, mut ring) = SpscRing::<u32, CAP>::channel();
 
         let handle = thread::spawn(move || {
             for value in 1..=2u32 {
@@ -140,8 +138,7 @@ fn single_item_handoff_has_no_race() {
 #[test]
 fn batched_handoff_has_no_race() {
     loom::model(|| {
-        let ring: Arc<SpscRing<u32, CAP>> = Arc::new(SpscRing::new());
-        let producer = ring.clone();
+        let (mut producer, mut ring) = SpscRing::<u32, CAP>::channel();
 
         let handle = thread::spawn(move || {
             let batch = [1u32, 2];
@@ -182,8 +179,7 @@ fn batched_handoff_has_no_race() {
 #[test]
 fn batched_producer_against_single_item_consumer_has_no_race() {
     loom::model(|| {
-        let ring: Arc<SpscRing<u32, CAP>> = Arc::new(SpscRing::new());
-        let producer = ring.clone();
+        let (mut producer, mut ring) = SpscRing::<u32, CAP>::channel();
 
         let handle = thread::spawn(move || {
             let batch = [7u32, 9];
@@ -222,8 +218,7 @@ fn batched_producer_against_single_item_consumer_has_no_race() {
 #[test]
 fn producer_cannot_overrun_the_consumer() {
     loom::model(|| {
-        let ring: Arc<SpscRing<u32, CAP>> = Arc::new(SpscRing::new());
-        let producer = ring.clone();
+        let (mut producer, mut ring) = SpscRing::<u32, CAP>::channel();
 
         let handle = thread::spawn(move || {
             for value in 1..=3u32 {
@@ -265,8 +260,7 @@ fn producer_cannot_overrun_the_consumer() {
 #[test]
 fn batched_producer_cannot_overrun_the_consumer() {
     loom::model(|| {
-        let ring: Arc<SpscRing<u32, CAP>> = Arc::new(SpscRing::new());
-        let producer = ring.clone();
+        let (mut producer, mut ring) = SpscRing::<u32, CAP>::channel();
 
         let handle = thread::spawn(move || {
             let batch = [1u32, 2, 3];

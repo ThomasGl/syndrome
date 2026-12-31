@@ -64,7 +64,7 @@ fn bench_reed_solomon(c: &mut Criterion) {
 fn bench_spsc(c: &mut Criterion) {
     let mut group = c.benchmark_group("spsc_ring");
     group.throughput(Throughput::Elements(1));
-    let ring = SpscRing::<u32, 1024>::new();
+    let mut ring = SpscRing::<u32, 1024>::new();
     group.bench_function("push_pop_roundtrip", |b| {
         b.iter(|| {
             ring.try_push(black_box(7u32)).ok();

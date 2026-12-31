@@ -5,6 +5,30 @@ All notable changes to this project are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Added
+
+- `bluetooth::le_crc24` and `bluetooth::le_whiten` for LE packets.
+- `SpscRing::split` and `SpscRing::channel`, returning the single producer and
+  consumer (exported as `SpscProducer` and `SpscConsumer`).
+- Examples `10_controller_jitter` and `11_hifi_crossover`.
+
+### Changed
+
+- **Breaking:** `SpscRing::try_push`, `try_pop`, `push_slice` and `pop_slice`
+  take `&mut self`. To use the ring from two threads, call `split()` or
+  `channel()` to get its single producer and single consumer.
+- **Breaking:** sharing an `SpscRing<T, N>` between threads requires `T: Send`.
+- `LdpcPipeline::submit` returns a frame from another pipeline as `Err`, and
+  `release` discards it (its own pipeline loses that slot).
+
+### Fixed
+
+- Memory safety: an `LdpcFrame` used after its pipeline was dropped read freed
+  memory; frames from one pipeline could alias slots of another; and safe code
+  could run two producers on one `SpscRing`.
+
 ## [0.6.1] — 2026-08-20
 
 ### Fixed

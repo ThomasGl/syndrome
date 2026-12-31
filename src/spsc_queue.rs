@@ -115,10 +115,19 @@
 //! aliasing violation even though the two touch disjoint elements. loom
 //! reports it; nothing else in the suite did.
 //!
+//! To use the queue from two threads, take its two ends with
+//! [`SpscRing::split`] (borrowed) or [`SpscRing::channel`] (owned).
+//!
 //! This queue is fully preallocated at construction time. The hot path uses
 //! no heap allocations and relies only on atomic pointer arithmetic.
 
 use core::mem::MaybeUninit;
+use core::ops::Deref;
+
+#[cfg(feature = "no_std")]
+use alloc::sync::Arc;
+#[cfg(not(feature = "no_std"))]
+use std::sync::Arc;
 
 // `std` in an ordinary build, `loom`'s instrumented equivalents under
 // `--cfg loom`. See `crate::sync_shim` for why, and `tests/loom_spsc.rs` for
@@ -185,7 +194,11 @@ pub struct SpscRing<T: Copy, const N: usize> {
     mask: usize,
 }
 
-unsafe impl<T: Copy, const N: usize> Sync for SpscRing<T, N> {}
+// SAFETY: the only operations reachable through `&SpscRing` are `is_empty` and
+// `is_full`. Pushing and popping need either `&mut SpscRing` or one of the two
+// unique handles ([`Producer`], [`Consumer`]), so there is at most one of each
+// side at a time. `T: Send` is required because items move between threads.
+unsafe impl<T: Copy + Send, const N: usize> Sync for SpscRing<T, N> {}
 
 impl<T: Copy, const N: usize> Default for SpscRing<T, N> {
     /// Equivalent to [`SpscRing::new`]; panics if `N` is not a power of two.
@@ -219,9 +232,10 @@ impl<T: Copy, const N: usize> SpscRing<T, N> {
             == N
     }
 
-    /// Attempt to push an item into the ring. Returns the value back if the
-    /// queue is currently full.
-    pub fn try_push(&self, item: T) -> Result<(), T> {
+    /// # Safety
+    ///
+    /// The caller must be the only producer for the duration of the call.
+    unsafe fn try_push_shared(&self, item: T) -> Result<(), T> {
         let head = self.head.load(Ordering::Acquire);
         let tail = self.tail.load(Ordering::Acquire);
         if head.wrapping_sub(tail) == N {
@@ -238,8 +252,10 @@ impl<T: Copy, const N: usize> SpscRing<T, N> {
         Ok(())
     }
 
-    /// Attempt to pop an item from the ring. Returns `None` when empty.
-    pub fn try_pop(&self) -> Option<T> {
+    /// # Safety
+    ///
+    /// The caller must be the only consumer for the duration of the call.
+    unsafe fn try_pop_shared(&self) -> Option<T> {
         let tail = self.tail.load(Ordering::Acquire);
         let head = self.head.load(Ordering::Acquire);
         if head == tail {
@@ -254,6 +270,168 @@ impl<T: Copy, const N: usize> SpscRing<T, N> {
         let item = self.buffer[idx].with(|slot| unsafe { (*slot).assume_init_read() });
         self.tail.store(tail.wrapping_add(1), Ordering::Release);
         Some(item)
+    }
+
+    /// # Safety
+    ///
+    /// The caller must be the only producer for the duration of the call.
+    unsafe fn push_slice_shared(&self, items: &[T]) -> usize {
+        let head = self.head.load(Ordering::Acquire);
+        let tail = self.tail.load(Ordering::Acquire);
+        let free = N - head.wrapping_sub(tail);
+        let count = free.min(items.len());
+        if count == 0 {
+            return 0;
+        }
+
+        // The ring is power-of-two sized, so a batch spans at most two
+        // contiguous runs: from `start` to the end of the buffer, then from
+        // the beginning.
+        let start = head & self.mask;
+        let first = count.min(N - start);
+        // SAFETY: as the sole producer this thread owns every slot in
+        // `[head, head + free)`; `count <= free`, so the writes below stay
+        // inside that range and cannot race the consumer, which only reads
+        // slots below `tail`. The `Release` store afterwards is what
+        // publishes them.
+        for i in 0..first {
+            self.buffer[start + i].with_mut(|slot| unsafe { (*slot).write(items[i]) });
+        }
+        for i in 0..count - first {
+            self.buffer[i].with_mut(|slot| unsafe { (*slot).write(items[first + i]) });
+        }
+        self.head.store(head.wrapping_add(count), Ordering::Release);
+        count
+    }
+
+    /// # Safety
+    ///
+    /// The caller must be the only consumer for the duration of the call.
+    unsafe fn pop_slice_shared(&self, out: &mut [T]) -> usize {
+        let tail = self.tail.load(Ordering::Acquire);
+        let head = self.head.load(Ordering::Acquire);
+        let available = head.wrapping_sub(tail);
+        let count = available.min(out.len());
+        if count == 0 {
+            return 0;
+        }
+
+        let start = tail & self.mask;
+        let first = count.min(N - start);
+        // SAFETY: `count <= head - tail`, so every slot read below was
+        // published by the producer's `Release` store to `head` that this
+        // thread's `Acquire` load above observed. As the sole consumer, no
+        // other thread reads or reclaims them before the store to `tail`.
+        for i in 0..first {
+            out[i] = self.buffer[start + i].with(|slot| unsafe { (*slot).assume_init_read() });
+        }
+        for i in 0..count - first {
+            out[first + i] = self.buffer[i].with(|slot| unsafe { (*slot).assume_init_read() });
+        }
+        self.tail.store(tail.wrapping_add(count), Ordering::Release);
+        count
+    }
+
+    /// Splits the ring into its two ends, borrowing it for as long as they live.
+    ///
+    /// # Returns
+    ///
+    /// The only [`Producer`] and the only [`Consumer`] of this ring.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use syndrome::SpscRing;
+    ///
+    /// let mut ring = SpscRing::<u32, 8>::new();
+    /// let (mut tx, mut rx) = ring.split();
+    /// std::thread::scope(|s| {
+    ///     s.spawn(move || tx.try_push(7).unwrap());
+    /// });
+    /// assert_eq!(rx.try_pop(), Some(7));
+    /// ```
+    ///
+    /// A second producer does not compile:
+    ///
+    /// ```compile_fail
+    /// use syndrome::SpscRing;
+    ///
+    /// let mut ring = SpscRing::<u32, 8>::new();
+    /// let (mut a, _) = ring.split();
+    /// let (mut b, _) = ring.split();
+    /// a.try_push(1).unwrap();
+    /// b.try_push(2).unwrap();
+    /// ```
+    pub fn split(&mut self) -> (Producer<&Self>, Consumer<&Self>) {
+        let ring: &Self = self;
+        (Producer { ring }, Consumer { ring })
+    }
+
+    /// Creates a ring owned jointly by its two ends, for threads that outlive
+    /// the caller's stack frame.
+    ///
+    /// # Returns
+    ///
+    /// The only [`Producer`] and the only [`Consumer`] of a new ring.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use syndrome::SpscRing;
+    ///
+    /// let (mut tx, mut rx) = SpscRing::<u32, 8>::channel();
+    /// std::thread::spawn(move || tx.try_push(7).unwrap()).join().unwrap();
+    /// assert_eq!(rx.try_pop(), Some(7));
+    /// ```
+    pub fn channel() -> (Producer<Arc<Self>>, Consumer<Arc<Self>>) {
+        let ring = Arc::new(Self::new());
+        (Producer { ring: ring.clone() }, Consumer { ring })
+    }
+
+    /// Attempt to push an item into the ring.
+    ///
+    /// # Arguments
+    ///
+    /// * `item` - The value to enqueue.
+    ///
+    /// # Errors
+    ///
+    /// Returns the item back if the queue is full.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use syndrome::SpscRing;
+    ///
+    /// let mut ring = SpscRing::<u32, 2>::new();
+    /// assert_eq!(ring.try_push(1), Ok(()));
+    /// assert_eq!(ring.try_push(2), Ok(()));
+    /// assert_eq!(ring.try_push(3), Err(3));
+    /// ```
+    pub fn try_push(&mut self, item: T) -> Result<(), T> {
+        // SAFETY: `&mut self` excludes every other producer and consumer.
+        unsafe { self.try_push_shared(item) }
+    }
+
+    /// Attempt to pop the oldest item.
+    ///
+    /// # Returns
+    ///
+    /// The item, or `None` when the queue is empty.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use syndrome::SpscRing;
+    ///
+    /// let mut ring = SpscRing::<u32, 2>::new();
+    /// ring.push_slice(&[7]);
+    /// assert_eq!(ring.try_pop(), Some(7));
+    /// assert_eq!(ring.try_pop(), None);
+    /// ```
+    pub fn try_pop(&mut self) -> Option<T> {
+        // SAFETY: `&mut self` excludes every other producer and consumer.
+        unsafe { self.try_pop_shared() }
     }
 
     /// Push as many of `items` as currently fit, returning how many were
@@ -286,39 +464,15 @@ impl<T: Copy, const N: usize> SpscRing<T, N> {
     /// ```
     /// use syndrome::spsc_queue::SpscRing;
     ///
-    /// let ring: SpscRing<u32, 4> = SpscRing::new();
+    /// let mut ring: SpscRing<u32, 4> = SpscRing::new();
     /// assert_eq!(ring.push_slice(&[1, 2, 3]), 3);
     /// // Only one slot left, so a 3-element batch is truncated.
     /// assert_eq!(ring.push_slice(&[4, 5, 6]), 1);
     /// assert!(ring.is_full());
     /// ```
-    pub fn push_slice(&self, items: &[T]) -> usize {
-        let head = self.head.load(Ordering::Acquire);
-        let tail = self.tail.load(Ordering::Acquire);
-        let free = N - head.wrapping_sub(tail);
-        let count = free.min(items.len());
-        if count == 0 {
-            return 0;
-        }
-
-        // The ring is power-of-two sized, so a batch spans at most two
-        // contiguous runs: from `start` to the end of the buffer, then from
-        // the beginning.
-        let start = head & self.mask;
-        let first = count.min(N - start);
-        // SAFETY: as the sole producer this thread owns every slot in
-        // `[head, head + free)`; `count <= free`, so the writes below stay
-        // inside that range and cannot race the consumer, which only reads
-        // slots below `tail`. The `Release` store afterwards is what
-        // publishes them.
-        for i in 0..first {
-            self.buffer[start + i].with_mut(|slot| unsafe { (*slot).write(items[i]) });
-        }
-        for i in 0..count - first {
-            self.buffer[i].with_mut(|slot| unsafe { (*slot).write(items[first + i]) });
-        }
-        self.head.store(head.wrapping_add(count), Ordering::Release);
-        count
+    pub fn push_slice(&mut self, items: &[T]) -> usize {
+        // SAFETY: `&mut self` excludes every other producer and consumer.
+        unsafe { self.push_slice_shared(items) }
     }
 
     /// Pop up to `out.len()` items into `out`, returning how many were moved.
@@ -341,7 +495,7 @@ impl<T: Copy, const N: usize> SpscRing<T, N> {
     /// ```
     /// use syndrome::spsc_queue::SpscRing;
     ///
-    /// let ring: SpscRing<u32, 8> = SpscRing::new();
+    /// let mut ring: SpscRing<u32, 8> = SpscRing::new();
     /// ring.push_slice(&[10, 20, 30]);
     ///
     /// let mut out = [0u32; 4];
@@ -349,29 +503,61 @@ impl<T: Copy, const N: usize> SpscRing<T, N> {
     /// assert_eq!(&out[..3], &[10, 20, 30]);
     /// assert!(ring.is_empty());
     /// ```
-    pub fn pop_slice(&self, out: &mut [T]) -> usize {
-        let tail = self.tail.load(Ordering::Acquire);
-        let head = self.head.load(Ordering::Acquire);
-        let available = head.wrapping_sub(tail);
-        let count = available.min(out.len());
-        if count == 0 {
-            return 0;
-        }
+    pub fn pop_slice(&mut self, out: &mut [T]) -> usize {
+        // SAFETY: `&mut self` excludes every other producer and consumer.
+        unsafe { self.pop_slice_shared(out) }
+    }
+}
 
-        let start = tail & self.mask;
-        let first = count.min(N - start);
-        // SAFETY: `count <= head - tail`, so every slot read below was
-        // published by the producer's `Release` store to `head` that this
-        // thread's `Acquire` load above observed. As the sole consumer, no
-        // other thread reads or reclaims them before the store to `tail`.
-        for i in 0..first {
-            out[i] = self.buffer[start + i].with(|slot| unsafe { (*slot).assume_init_read() });
-        }
-        for i in 0..count - first {
-            out[first + i] = self.buffer[i].with(|slot| unsafe { (*slot).assume_init_read() });
-        }
-        self.tail.store(tail.wrapping_add(count), Ordering::Release);
-        count
+/// The writing end of an [`SpscRing`], obtained from [`SpscRing::split`] or
+/// [`SpscRing::channel`]. It is not `Clone`, so there is only ever one.
+#[derive(Debug)]
+pub struct Producer<R> {
+    ring: R,
+}
+
+/// The reading end of an [`SpscRing`], obtained from [`SpscRing::split`] or
+/// [`SpscRing::channel`]. It is not `Clone`, so there is only ever one.
+#[derive(Debug)]
+pub struct Consumer<R> {
+    ring: R,
+}
+
+impl<T: Copy, const N: usize, R: Deref<Target = SpscRing<T, N>>> Producer<R> {
+    /// Same contract as [`SpscRing::try_push`].
+    pub fn try_push(&mut self, item: T) -> Result<(), T> {
+        // SAFETY: this is the only producer and `&mut self` makes the call unique.
+        unsafe { self.ring.try_push_shared(item) }
+    }
+
+    /// Same contract as [`SpscRing::push_slice`].
+    pub fn push_slice(&mut self, items: &[T]) -> usize {
+        // SAFETY: this is the only producer and `&mut self` makes the call unique.
+        unsafe { self.ring.push_slice_shared(items) }
+    }
+
+    /// Returns `true` when the ring is full.
+    pub fn is_full(&self) -> bool {
+        self.ring.is_full()
+    }
+}
+
+impl<T: Copy, const N: usize, R: Deref<Target = SpscRing<T, N>>> Consumer<R> {
+    /// Same contract as [`SpscRing::try_pop`].
+    pub fn try_pop(&mut self) -> Option<T> {
+        // SAFETY: this is the only consumer and `&mut self` makes the call unique.
+        unsafe { self.ring.try_pop_shared() }
+    }
+
+    /// Same contract as [`SpscRing::pop_slice`].
+    pub fn pop_slice(&mut self, out: &mut [T]) -> usize {
+        // SAFETY: this is the only consumer and `&mut self` makes the call unique.
+        unsafe { self.ring.pop_slice_shared(out) }
+    }
+
+    /// Returns `true` when the ring holds no items.
+    pub fn is_empty(&self) -> bool {
+        self.ring.is_empty()
     }
 }
 
@@ -404,7 +590,6 @@ mod tests {
     const STRESS_COUNT_LARGE: u64 = if cfg!(miri) { 300 } else { 1_000_000 };
 
     use super::*;
-    use std::sync::Arc;
     use std::thread;
 
     /// A batch must move the same values, in the same order, as the same
@@ -414,12 +599,12 @@ mod tests {
     #[test]
     fn batched_transfer_matches_the_per_item_path() {
         const CAP: usize = 8;
-        let batched: SpscRing<u32, CAP> = SpscRing::new();
-        let single: SpscRing<u32, CAP> = SpscRing::new();
+        let mut batched: SpscRing<u32, CAP> = SpscRing::new();
+        let mut single: SpscRing<u32, CAP> = SpscRing::new();
 
         // Offset both rings so the next write starts mid-buffer, forcing the
         // batch to wrap.
-        for r in [&batched, &single] {
+        for r in [&mut batched, &mut single] {
             for v in 0..5u32 {
                 r.try_push(v).unwrap();
             }
@@ -448,7 +633,7 @@ mod tests {
     /// what fits and `pop_slice` yields only what is there.
     #[test]
     fn batched_transfer_reports_partial_progress() {
-        let ring: SpscRing<u8, 4> = SpscRing::new();
+        let mut ring: SpscRing<u8, 4> = SpscRing::new();
         assert_eq!(
             ring.push_slice(&[1, 2, 3, 4, 5, 6]),
             4,
@@ -476,7 +661,7 @@ mod tests {
     /// disturb the indices.
     #[test]
     fn batched_transfer_handles_empty_slices() {
-        let ring: SpscRing<u16, 4> = SpscRing::new();
+        let mut ring: SpscRing<u16, 4> = SpscRing::new();
         assert_eq!(ring.push_slice(&[]), 0);
         assert!(ring.is_empty());
         ring.try_push(9).unwrap();
@@ -494,10 +679,9 @@ mod tests {
     fn batched_transfer_is_lossless_and_ordered_across_threads() {
         const CAP: usize = 64;
         const TOTAL: u32 = STRESS_COUNT as u32;
-        let ring: Arc<SpscRing<u32, CAP>> = Arc::new(SpscRing::new());
+        let (mut tx, mut rx) = SpscRing::<u32, CAP>::channel();
 
         let producer = {
-            let ring = Arc::clone(&ring);
             thread::spawn(move || {
                 let mut next = 0u32;
                 let mut pending: Vec<u32> = Vec::new();
@@ -509,28 +693,28 @@ mod tests {
                         pending.push(next);
                         next += 1;
                     }
-                    let moved = ring.push_slice(&pending);
+                    let moved = tx.push_slice(&pending);
                     pending.drain(..moved);
                 }
                 while !pending.is_empty() {
-                    let moved = ring.push_slice(&pending);
+                    let moved = tx.push_slice(&pending);
                     pending.drain(..moved);
                 }
             })
         };
 
         let consumer = {
-            let ring = Arc::clone(&ring);
             thread::spawn(move || {
                 let mut expect = 0u32;
                 let mut buf = [0u32; 23]; // deliberately not a divisor of CAP
                 while expect < TOTAL {
-                    let got = ring.pop_slice(&mut buf);
+                    let got = rx.pop_slice(&mut buf);
                     for &v in &buf[..got] {
                         assert_eq!(v, expect, "value out of order or duplicated");
                         expect += 1;
                     }
                 }
+                assert!(rx.is_empty());
                 expect
             })
         };
@@ -538,12 +722,11 @@ mod tests {
         producer.join().expect("producer panicked");
         let seen = consumer.join().expect("consumer panicked");
         assert_eq!(seen, TOTAL, "not every value arrived exactly once");
-        assert!(ring.is_empty());
     }
 
     #[test]
     fn spsc_ring_push_and_pop() {
-        let queue = SpscRing::<u32, 8>::new();
+        let mut queue = SpscRing::<u32, 8>::new();
         assert!(queue.is_empty());
         queue.try_push(42).unwrap();
         assert!(!queue.is_empty());
@@ -553,7 +736,7 @@ mod tests {
 
     #[test]
     fn spsc_ring_full_behavior() {
-        let queue = SpscRing::<u32, 4>::new();
+        let mut queue = SpscRing::<u32, 4>::new();
         assert!(queue.try_push(1).is_ok());
         assert!(queue.try_push(2).is_ok());
         assert!(queue.try_push(3).is_ok());
@@ -604,22 +787,20 @@ mod tests {
     #[test]
     fn spsc_ring_concurrent_stress_small_capacity() {
         const N_SMALL: u64 = STRESS_COUNT;
-        let ring: Arc<SpscRing<u64, 4>> = Arc::new(SpscRing::new());
+        let (mut tx, mut rx) = SpscRing::<u64, 4>::channel();
 
-        let producer_ring = Arc::clone(&ring);
         let producer = thread::spawn(move || {
             for v in 0..N_SMALL {
-                while producer_ring.try_push(v).is_err() {
+                while tx.try_push(v).is_err() {
                     std::hint::spin_loop();
                 }
             }
         });
 
-        let consumer_ring = Arc::clone(&ring);
         let consumer = thread::spawn(move || {
             let mut expected = 0u64;
             while expected < N_SMALL {
-                match consumer_ring.try_pop() {
+                match rx.try_pop() {
                     Some(v) => {
                         assert_eq!(
                             v, expected,
@@ -650,22 +831,20 @@ mod tests {
     #[test]
     fn spsc_ring_concurrent_stress_large_capacity() {
         const N_LARGE: u64 = STRESS_COUNT_LARGE;
-        let ring: Arc<SpscRing<u64, 4096>> = Arc::new(SpscRing::new());
+        let (mut tx, mut rx) = SpscRing::<u64, 4096>::channel();
 
-        let producer_ring = Arc::clone(&ring);
         let producer = thread::spawn(move || {
             for v in 0..N_LARGE {
-                while producer_ring.try_push(v).is_err() {
+                while tx.try_push(v).is_err() {
                     std::hint::spin_loop();
                 }
             }
         });
 
-        let consumer_ring = Arc::clone(&ring);
         let consumer = thread::spawn(move || {
             let mut expected = 0u64;
             while expected < N_LARGE {
-                match consumer_ring.try_pop() {
+                match rx.try_pop() {
                     Some(v) => {
                         assert_eq!(
                             v, expected,

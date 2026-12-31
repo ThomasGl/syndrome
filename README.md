@@ -5,8 +5,8 @@
 [![docs.rs](https://img.shields.io/docsrs/syndrome)](https://docs.rs/syndrome)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
 [![Rust](https://img.shields.io/badge/rust-1.97%2B-orange.svg)](https://www.rust-lang.org/)
-[![Tests](https://img.shields.io/badge/tests-486%20passing-brightgreen)](tests/)
-[![Examples](https://img.shields.io/badge/examples-9%20runnable-brightgreen)](examples/)
+[![Tests](https://img.shields.io/badge/tests-527%20passing-brightgreen)](tests/)
+[![Examples](https://img.shields.io/badge/examples-11%20runnable-brightgreen)](examples/)
 [![5G NR](https://img.shields.io/badge/5G%20NR-TS%2038.212-blue)](src/transport_block.rs)
 [![Wi-Fi 7](https://img.shields.io/badge/Wi--Fi%207-802.11be-blue)](src/wifi.rs)
 
@@ -41,9 +41,9 @@ see [`bench/README.md`](bench/README.md#ldpc-convergence-gif) to regenerate.*
 | **Algorithms** | 9 cores: Hamming, Golay, BCH, Reed-Solomon, Viterbi, Turbo, QC-LDPC LOMS, Polar SC/CA-SCL, CRC family |
 | **SIMD** | AVX2 kernels in LDPC, RS, Viterbi, and Turbo (x86-64, runtime-detected, scalar-equivalence-tested); GFNI-accelerated GF(256) multiply for RS where available, AVX2 VPSHUFB nibble-table fallback elsewhere; NEON (AArch64) |
 | **Concurrency** | Lock-free SPSC ring buffer, multi-worker LDPC pipeline, per-core affinity |
-| **Tests** | 486 across unit (incl. multi-threaded SPSC stress + exhaustive Hamming H-matrix proof + exhaustive GFNI bit-matrix proof + χ² channel-normality test), integration (5G NR + Wi-Fi), LDPC offset-β validation, media reconstruction, reference vectors, robustness, and doctests — run `cargo test --all` for the current per-category split (it shifts release to release) |
-| **Examples** | 9 runnable, heavily-commented teaching examples (`cargo run --example …`) |
-| **Allocations** | Zero heap allocation inside the decode hot-paths |
+| **Tests** | 527 across unit (incl. multi-threaded SPSC stress + exhaustive Hamming H-matrix proof + exhaustive GFNI bit-matrix proof + χ² channel-normality test), integration (5G NR + Wi-Fi), LDPC offset-β validation, media reconstruction, reference vectors, robustness, and doctests — run `cargo test --all` for the current per-category split (it shifts release to release) |
+| **Examples** | 11 runnable, heavily-commented teaching examples (`cargo run --example …`) |
+| **Allocations** | Zero heap allocation inside the LDPC decode loop |
 | **Benchmarks** | RS: ~162/90 Gbit/s encode/decode (GFNI, AVX2 VPSHUFB fallback), LDPC: ~219 Melem/s · all numbers from running code |
 
 ### The algorithm portfolio — one library, every generation
@@ -89,13 +89,13 @@ decoders. When either standard ratifies a genuinely new code, it gets a row.
 
 ## Plain-English Summary *(for recruiters and non-specialists)*
 
-> **The one-sentence version:** this library implements the error-correction algorithms that live inside every 5G phone chip, Wi-Fi router, and satellite terminal — in Rust, matching hand-optimised C++ speed.
+> **The one-sentence version:** this library implements the error-correction algorithms that live inside every 5G phone chip, Wi-Fi router, and satellite terminal — in Rust, with AVX2 and NEON acceleration.
 
 ### What problem does it solve?
 
 Every radio link, storage device, and network connection corrupts data.  Noise adds errors; packets get dropped; storage cells flip bits over time.  **Forward Error Correction (FEC)** adds mathematical redundancy so the receiver can reconstruct the original without asking for a retransmission.  It is the invisible backbone of every wireless standard, streaming platform, and storage system built after 2000.
 
-Think of it like a smarter parity bit: a 5G base station transmits 26,000-bit blocks with enough redundancy that the phone can recover the original even when ~30% of the received bits are wrong — all within ~2 milliseconds on the baseband chip.
+Think of it like a smarter parity bit: a 5G base station transmits 26,000-bit blocks with redundancy that lets the phone recover the original even though many of the received bits are wrong.
 
 ### Why does this implementation stand out?
 
@@ -105,9 +105,25 @@ Think of it like a smarter parity bit: a 5G base station transmits 26,000-bit bl
 | **Every generation of FEC** | Nine codes from Golay (1949, flew on Voyager) through Turbo (4G LTE) to LDPC/Polar (5G) — the complete evolution in one consistent API |
 | **Multi-standard** | One codebase covers 5G NR, LTE, Wi-Fi 6/7, and 6G research extensions |
 | **Speed** | AVX2 SIMD path beats the C++ scalar reference; NEON path for ARM |
-| **Memory discipline** | Zero heap allocation inside the decode inner loop; flat layout; cache-aligned |
+| **Memory discipline** | Zero heap allocation inside the LDPC decode loop; flat layout; cache-aligned |
 | **End-to-end proof** | Audio and video payload reconstruction tests assert perfect bit recovery through simulated AWGN noise |
 | **Concurrency** | Lock-free SPSC pipeline — no OS mutex on the decode hot path |
+
+---
+
+## Where FEC fits
+
+`syndrome` supplies one layer of a communication or storage system: adding
+redundancy to bits and recovering them. These are areas where that layer is
+relevant, and what a product needs besides it.
+
+| Area | Where FEC applies | Not provided here |
+|---|---|---|
+| Proprietary radios: telemetry, motorsport, drones | Coding and decoding for a link whose physical layer you control | Modulation, synchronisation, RF, encryption |
+| Wireless audio and game controllers | Custom or software-defined radios; studying Bluetooth LE Coded and BR/EDR coding | Codecs and pairing. On standard Bluetooth chips the radio controller does the FEC |
+| Vehicle keys and access cards | Correcting noise on a custom link (integrity still needs a CRC, authenticity a MAC) | Any security: authentication, cryptography and relay-attack protection are separate and essential |
+| Medical devices | Research and prototyping of telemetry links | Regulatory qualification. The library has no safety certification |
+| Storage and satellite links | Reed-Solomon, BCH, CCSDS codes | Framing and derandomisation for CCSDS |
 
 ---
 
@@ -168,7 +184,7 @@ syndrome/
 │   ├── affinity.rs         — Thread-to-core pinning (optional `affinity` feature)
 │   ├── simd_avx2.rs        — AVX2 inner-loop kernels (x86_64, runtime-detected)
 │   └── simd_neon.rs        — NEON inner-loop kernels (aarch64, compile-gated)
-├── examples/               — 9 runnable teaching examples (see §2)
+├── examples/               — 11 runnable teaching examples (see §2)
 ├── tests/
 │   ├── ldpc_integration.rs     — Encode→decode round-trips + 1-bit error correction
 │   └── media_reconstruction.rs — Audio/video AWGN simulation + perfect reconstruction
@@ -225,6 +241,10 @@ at 01 and work down — every concept builds on the previous one.
 | 05 | `cargo run --example 05_polar_code` | 5G control-channel decoding of a noisy message |
 | 06 | `cargo run --example 06_5g_transport_block` | The full 5G NR chain: CRC → LDPC → AWGN → decode, with a live waterfall |
 | 07 | `cargo run --example 07_lockfree_pipeline` | Frames decoded across worker threads with zero mutexes |
+| 08 | `cargo run --release --example 08_ccsds_convolutional` | CCSDS convolutional inner code |
+| 08b | `cargo run --release --example 08b_ccsds_reed_solomon` | CCSDS outer Reed-Solomon with interleaving |
+| 10 | `cargo run --release --example 10_controller_jitter -- /dev/hidrawN` | Time between a game controller's reports (Linux) |
+| 11 | `cargo run --release --example 11_hifi_crossover` | Linkwitz-Riley crossover and peak limiter |
 
 ---
 
@@ -401,11 +421,11 @@ loop {
 
 ## 4. Test Suite
 
-### 4.1 Component coverage (485 tests total on x86-64; 483 on AArch64)
+### 4.1 Component coverage (527 tests passing on x86-64)
 
 | Category | Count | Location |
 |---|---|---|
-| Unit tests | 266 (x86-64) / 264 (AArch64) — architecture-specific SIMD equivalence tests only compile for their target | embedded in `src/*.rs` |
+| Unit tests | 294 (x86-64) | embedded in `src/*.rs` |
 | 5G NR LDPC integration (encode→decode round-trips, BG1/BG2) | 7 | `tests/ldpc_integration.rs` |
 | LDPC offset-β validation (BLER sweep with confidence intervals) | 4 (+2 study runs, `#[ignore]`d) | `tests/ldpc_offset_beta_sweep.rs` |
 | int8 LDPC kernel equivalence (scalar vs AVX2, bit-for-bit) | 8 | `tests/ldpc_int8_kernel_equivalence.rs` |
@@ -415,10 +435,10 @@ loop {
 | End-to-end media reconstruction | 4 | `tests/media_reconstruction.rs` |
 | Reference-vector conformance (published known answers) | 14 | `tests/reference_vectors.rs` |
 | Robustness (hostile/degenerate inputs, no panics) | 38 | `tests/robustness.rs` |
-| Rustdoc LaTeX survives markdown's escape pass (+ real KaTeX parse when installed) | 3 | `tests/doc_math.rs` |
+| Rustdoc LaTeX survives markdown's escape pass (+ real KaTeX parse when installed) | 4 | `tests/doc_math.rs` |
 | SPSC memory-ordering model check (loom, exhaustive) | 5 — not counted above; needs `--cfg loom` | `tests/loom_spsc.rs` |
-| Miri over the non-SIMD `unsafe` (SPSC ring, LDPC frame pool) | 14 of the unit tests above, re-run under `cargo miri` | `spsc_queue`, `ldpc_pipeline` |
-| Doctests | 133 | `///` examples in all public API |
+| Miri over the non-SIMD `unsafe` (SPSC ring, LDPC frame pool) | 19 of the unit tests above, re-run under `cargo miri` | `spsc_queue`, `ldpc_pipeline` |
+| Doctests | 146 | `///` examples in all public API |
 
 Two suites deserve a note. The **reference-vector suite** pins each codec to
 *external* ground truth — CRC polynomials against the reveng catalogue,
@@ -509,7 +529,7 @@ Uniform metric: **information-bit throughput** (payload bits per second — pari
 
 | Algorithm | Configuration | Encode | Decode | Decoder implementation |
 |---|---|---|---|---|
-| Reed-Solomon | RS(10,4), 4 KiB shards | **161.7 Gbit/s** | **89.5 Gbit/s** | Reconstruction runs through the same GFNI/AVX2 kernel as encode; allocation-free per call |
+| Reed-Solomon | RS(10,4), 4 KiB shards | **161.7 Gbit/s** | **89.5 Gbit/s** | Reconstruction runs through the same GFNI/AVX2 kernel as encode |
 | CRC-24A | 6144-bit block | **3.89 Gbit/s** | — (detection) | 256-entry byte table (nibble table for CRC-6) |
 | Golay | (24,12), syndrome table | 1.80 Gbit/s | 653 Mbit/s | O(1) syndrome-table lookup |
 | Hamming | (7,4), table | 2.36 Gbit/s | 1.05 Gbit/s | Table lookup |

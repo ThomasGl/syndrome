@@ -215,7 +215,7 @@ FEC cores:
 - Polar codes SC + CA-SCL (`src/polar.rs`) — complete 3GPP `Q_Nmax` reliability sequence (all `N ≤ 1024`), polarization-weight fallback only outside that range
 - Wi-Fi 6/7 (802.11ax/be) LDPC — real Annex R/F matrices (`src/wifi.rs`, `src/wifi_ldpc_tables.rs`), with shortening and puncturing (`src/wifi_rate_matching.rs`)
 - Bluetooth FEC profiles (`src/bluetooth.rs`) — LE Coded PHY (K=4 convolutional + S=8 pattern mapper, verified against the Core Spec's own sample data) and BR/EDR FEC 1/3 + (15,10) FEC 2/3
-- 7 runnable teaching examples (`examples/`) + an all-algorithm benchmark exporter
+- 11 runnable teaching examples (`examples/`) + an all-algorithm benchmark exporter
 
 QC-LDPC kernel:
 - BG1 (Z=384) and BG2 (Z=128) from 3GPP TS 38.212
