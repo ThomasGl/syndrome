@@ -227,6 +227,8 @@ Concurrency:
 - SPSC lock-free ring buffer (`src/spsc_queue.rs`) — cache-line-padded head/tail, no false sharing
 - `LdpcPipeline` multi-worker (`src/ldpc_pipeline.rs`) — worker count from `available_parallelism()`
 - i8 LLR quantization (`src/quantize.rs`) — scale + clamp to [-127, 127]
+- Fixed-point i8 LOMS decoder (`src/qc_ldpc.rs`) — AVX2 kernel on x86_64,
+  bit-for-bit equal to its scalar reference
 
 API utilities:
 - `bits` module (`src/bits.rs`) — public MSB-first bytes↔one-bit-per-byte
@@ -238,9 +240,9 @@ API utilities:
   by the DL-SCH encoder/decoder pair
 
 **Aspirational / deferred — not implemented:**
-- i8 (rather than f32) LOMS decode path, and an AVX2 8-bit kernel over it
-- `#![no_std]` Cortex-M build — the crate requires `std` today (threads,
-  `Vec`-based construction), and declares no feature flag implying otherwise
+- Heap-free `no_std` build — the `no_std` feature needs a global allocator,
+  and leaves out the threaded `LdpcPipeline`, thread affinity and the channel
+  simulators
 - `core::simd` portable-SIMD path — it requires nightly Rust, so the SIMD
   kernels here are hand-written `core::arch` intrinsics instead
 - AVX-512 kernels — no AVX-512 code exists in this crate; do not infer support
