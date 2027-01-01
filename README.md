@@ -44,7 +44,7 @@ see [`bench/README.md`](bench/README.md#ldpc-convergence-gif) to regenerate.*
 | **Tests** | 530 across unit (incl. multi-threaded SPSC stress + exhaustive Hamming H-matrix proof + exhaustive GFNI bit-matrix proof + χ² channel-normality test), integration (5G NR + Wi-Fi), LDPC offset-β validation, media reconstruction, reference vectors, robustness, and doctests — run `cargo test --all` for the current per-category split (it shifts release to release) |
 | **Examples** | 14 runnable, heavily-commented teaching examples (`cargo run --example …`) |
 | **Allocations** | Zero heap allocation inside the LDPC decode loop |
-| **Benchmarks** | RS: ~162/90 Gbit/s encode/decode (GFNI, AVX2 VPSHUFB fallback), LDPC: ~219 Melem/s · all numbers from running code |
+| **Benchmarks** | RS: ~155/87 Gbit/s encode/decode (GFNI, AVX2 VPSHUFB fallback), LDPC: ~222 Melem/s · all numbers from running code |
 
 ### The algorithm portfolio — one library, every generation
 
@@ -579,15 +579,15 @@ Uniform metric: **information-bit throughput** (payload bits per second — pari
 
 | Algorithm | Configuration | Encode | Decode | Decoder implementation |
 |---|---|---|---|---|
-| Reed-Solomon | RS(10,4), 4 KiB shards | **161.7 Gbit/s** | **89.5 Gbit/s** | Reconstruction runs through the same GFNI/AVX2 kernel as encode |
-| CRC-24A | 6144-bit block | **3.89 Gbit/s** | — (detection) | 256-entry byte table (nibble table for CRC-6) |
-| Golay | (24,12), syndrome table | 1.80 Gbit/s | 653 Mbit/s | O(1) syndrome-table lookup |
-| Hamming | (7,4), table | 2.36 Gbit/s | 1.05 Gbit/s | Table lookup |
-| BCH | (255,223,t=4) | **1.22 Gbit/s** | **262 Mbit/s** | Weight-proportional syndrome tables + per-β Chien multiply tables + byte-wise LFSR (~70 KiB tables) |
-| Viterbi | K=7, R=1/2, soft | 572 Mbit/s | **30.8 Mbit/s** | AVX2 ACS: all 64 trellis states per step in 8-wide lanes, shuffle-deinterleaved butterflies |
-| Polar | (1024,512), SC | 130 Mbit/s | **36.8 Mbit/s** | Allocation-free recursion; partial sums in O(N log N) via GF(2) linearity; branch-free f/g kernels |
-| Turbo | LTE K=1024, 8 iter | 327 Mbit/s | **20.1 Mbit/s** | AVX2 BCJR: 8 states per register, bit-identical to scalar (sign-exact ±1 arithmetic, no FMA) |
-| QC-LDPC | BG1 Z=384, 10 iter | **1.93 Gbit/s** | 11.6 Mbit/s | AVX2/NEON layered offset min-sum (§5.2). Encode uses the sparse double-diagonal solve, derived programmatically from the 3GPP tables |
+| Reed-Solomon | RS(10,4), 4 KiB shards | **155.5 Gbit/s** | **87.5 Gbit/s** | Reconstruction runs through the same GFNI/AVX2 kernel as encode |
+| CRC-24A | 6144-bit block | **3.79 Gbit/s** | — (detection) | 256-entry byte table (nibble table for CRC-6) |
+| Golay | (24,12), syndrome table | 1.88 Gbit/s | 670 Mbit/s | O(1) syndrome-table lookup |
+| Hamming | (7,4), table | 2.46 Gbit/s | 1.06 Gbit/s | Table lookup |
+| BCH | (255,223,t=4) | **1.19 Gbit/s** | **252 Mbit/s** | Weight-proportional syndrome tables + per-β Chien multiply tables + byte-wise LFSR (~70 KiB tables) |
+| Viterbi | K=7, R=1/2, soft | 638 Mbit/s | **31.3 Mbit/s** | AVX2 ACS: all 64 trellis states per step in 8-wide lanes, shuffle-deinterleaved butterflies |
+| Polar | (1024,512), SC | 127 Mbit/s | **38.4 Mbit/s** | Allocation-free recursion; partial sums in O(N log N) via GF(2) linearity; branch-free f/g kernels |
+| Turbo | LTE K=1024, 8 iter | 317 Mbit/s | **19.4 Mbit/s** | AVX2 BCJR: 8 states per register, bit-identical to scalar (sign-exact ±1 arithmetic, no FMA) |
+| QC-LDPC | BG1 Z=384, 10 iter | **1.65 Gbit/s** | 11.3 Mbit/s | AVX2/NEON layered offset min-sum (§5.2). Encode uses the sparse double-diagonal solve, derived programmatically from the 3GPP tables |
 
 The pattern is the story of modern FEC: **the stronger the code, the more the decoder costs.** Table-driven classics decode at line rate but correct little; the capacity-approaching iterative codes (Turbo, LDPC, Polar) pay orders of magnitude more per bit — which is exactly why production basebands parallelise them across cores and SIMD lanes (see §5.2 and the pipeline in §3).
 
@@ -595,8 +595,8 @@ Every SIMD path keeps its scalar implementation as a tested reference, and the t
 
 Reproduce: `cargo run --release --bin algo_bench_export` → `bench/results/algos.json` → `python bench/dashboard/gen_charts.py`.
 
-Every figure above is one run of that command, and the table is regenerated
-from the `algos.json` it writes. Two things are worth knowing about how it
+Every figure above is the median of seven runs of that command, and
+`algos.json` holds the median record of each row. Two things are worth knowing about how it
 measures, because the obvious approach gets both wrong on a shared,
 virtualized host (this crate develops on WSL2):
 
@@ -618,7 +618,7 @@ virtualized host (this crate develops on WSL2):
   averaging them in.
 
 With both in place, repeated runs of the same binary on the same tree agree
-to roughly 5–7% on most rows. Two caveats remain. Erasure-decode figures
+to roughly 5–15% on most rows. Two caveats remain. Erasure-decode figures
 subtract one timed measurement from another to exclude setup cost, and a
 difference of two noisy quantities is noisier than either, so those rows move
 more. And rows differing by less than ~10% still should not be read as
@@ -635,12 +635,12 @@ process, which removes even the between-run component.
 
 | Implementation | 256 B | 1 KiB | 4 KiB | 16 KiB |
 |---|---|---|---|---|
-| **Rust `encode_with_avx2` (GFNI)** | **~12.4 GiB/s** | **~14.3 GiB/s** | **~13.7 GiB/s** | **~10.2 GiB/s** |
-| Rust `encode_with_tables_chunked` | ~843 MiB/s | ~869 | ~839 | ~853 |
-| Rust `encode_into` | ~533 MiB/s | ~661 | ~657 | ~655 |
-| C++ same-algorithm `-O3 -march=native` | ~552 MiB/s | ~494 | ~616 | ~614 |
-| Python same-algorithm | ~2.7 MiB/s | ~2.4 | ~2.3 | ~2.3 |
-| Python `reedsolo` library | ~2.0 MiB/s | ~2.2 | ~2.1 | ~2.2 |
+| **Rust `encode_with_avx2` (GFNI)** | **~12.1 GiB/s** | **~14.3 GiB/s** | **~13.7 GiB/s** | **~10.4 GiB/s** |
+| Rust `encode_with_tables_chunked` | ~887 MiB/s | ~873 | ~812 | ~803 |
+| Rust `encode_into` | ~461 MiB/s | ~460 | ~457 | ~449 |
+| C++ same-algorithm `-O3 -march=native` | ~488 MiB/s | ~528 | ~507 | ~508 |
+| Python same-algorithm | ~2.3 MiB/s | ~2.0 | ~2.0 | ~2.0 |
+| Python `reedsolo` library | ~1.9 MiB/s | ~2.2 | ~2.1 | ~2.2 |
 
 `encode_with_avx2` runtime-detects GFNI first: multiplying by a fixed `GF(256)` coefficient is GF(2)-linear in the byte's bit representation, so it reduces to one `_mm256_gf2p8affine_epi64_epi8` per 32 bytes against a per-coefficient 8×8 bit matrix derived once in `precompute_mul_tables`. Where GFNI isn't available it falls back to VPSHUFB nibble-decomposition: `GF_mul(c, x) = lo_tbl[x & 0xF] ^ hi_tbl[x >> 4]`, also 32 bytes/iteration but four shuffle/blend instructions instead of one affine instruction. Both kernels are proven byte-identical to the scalar reference — the GFNI matrix additionally exhaustively, over all 256 coefficients. Rust and C++ produce **byte-identical parity output** (checksum-gated).
 
@@ -654,9 +654,9 @@ a warm-up, reporting medians — so both see the same turbo and thermal state:
 | Shard length | VPSHUFB nibble | GFNI | Speed-up |
 |---|---|---|---|
 | 256 B | 9.1 GiB/s | 13.7 GiB/s | **1.51×** |
-| 1 KiB | 10.9 GiB/s | 18.8 GiB/s | **1.73×** |
-| 4 KiB | 10.9 GiB/s | 18.0 GiB/s | **1.65×** |
-| 16 KiB | 10.1 GiB/s | 13.7 GiB/s | **1.35×** |
+| 1 KiB | 10.8 GiB/s | 18.9 GiB/s | **1.74×** |
+| 4 KiB | 10.5 GiB/s | 17.9 GiB/s | **1.71×** |
+| 16 KiB | 10.2 GiB/s | 14.1 GiB/s | **1.38×** |
 
 Reproduce with `cargo test --release
 reed_solomon::tests::bench_gfni_vs_avx2_nibble -- --ignored --nocapture`. The
@@ -688,11 +688,11 @@ Metric: N × iters / t_call (variable-node-iterations/s).
 
 | Implementation | Throughput | Wall-clock / call |
 |---|---|---|
-| **Rust, AVX2 selected at runtime** | **~219 Melem/s** | **~1.19 ms** |
-| Rust, scalar kernel forced | ~67 Melem/s | ~3.89 ms |
-| C++ scalar `-O3 -march=native` | ~71 Melem/s | ~3.67 ms |
+| **Rust, AVX2 selected at runtime** | **~222 Melem/s** | **~1.18 ms** |
+| Rust, scalar kernel forced | ~65 Melem/s | ~4.04 ms |
+| C++ scalar `-O3 -march=native` | ~71 Melem/s | ~3.69 ms |
 
-All three rows come from one run of `bench/run_all.sh`, decoding the same
+Each row is the median of seven runs of the `bench/run_all.sh` drivers, decoding the same
 codeword for the same number of iterations, on the machine recorded in
 `bench/results/meta.json`. The two Rust rows differ only in which kernel is
 selected: [`decode_layered_offset_min_sum`](src/qc_ldpc.rs) probes the CPU at
@@ -702,8 +702,8 @@ separate decoders. A unit test asserts the two produce identical hard-decision
 output and identical iteration counts on the same input, which is what makes
 the comparison meaningful rather than merely apples-to-apples-looking.
 
-Rust's scalar kernel lands within ~6% of the C++ scalar build of the same
-algorithm, and AVX2 buys ~3.3× over it.
+Rust's scalar kernel lands within ~9% of the C++ scalar build of the same
+algorithm, and AVX2 buys ~3.4× over it.
 
 The Rust/C++ comparison is checksum-gated like the Reed-Solomon one, and
 `bench/run_all.sh` refuses to plot these numbers if the gate fails. What is
@@ -744,10 +744,10 @@ lock-free SPSC ring architecture described in §6.
 
 | Workers | Aggregate throughput | Speed-up vs. 1 worker | Efficiency vs. ideal linear |
 |---|---|---|---|
-| 1 | 133 Melem/s | 1.00× | 100% |
-| 2 | 234 Melem/s | 1.76× | 88% |
-| 4 | 439 Melem/s | 3.31× | 83% |
-| 8 | 550 Melem/s | 4.14× | 52% |
+| 1 | 159 Melem/s | 1.00× | 100% |
+| 2 | 297 Melem/s | 1.87× | 93% |
+| 4 | 537 Melem/s | 3.38× | 84% |
+| 8 | 881 Melem/s | 5.54× | 69% |
 
 Scaling is close to linear through 4 workers here, then falls off at 8. The
 lock-free rings themselves add no serialization at any worker count; what
@@ -756,10 +756,10 @@ AVX2 kernels streaming through 26,112-element buffers, not the queue
 protocol. Take the exact multiplier at each worker count as a snapshot of one
 run rather than a hardware constant — this crate develops on a shared,
 virtualized host (WSL2) whose available throughput swings with whatever else
-the underlying machine is doing; a repeat run below shows the 1-worker figure
-alone ranging from 97 to 154 Melem/s.
+the underlying machine is doing; the 1-worker figure
+alone ranged from 153 to 169 Melem/s over seven runs.
 
-**This is not directly comparable to §5.2's 219 Melem/s single-threaded
+**This is not directly comparable to §5.2's 222 Melem/s single-threaded
 figure — the two decode different workloads, not just through different
 harnesses.** §5.2 decodes a synthetic, never-converging LLR pattern for a
 fixed 10-iteration budget; the per-iteration syndrome check fails on the
@@ -798,21 +798,19 @@ median across 7 such runs on an idle machine.
 
 | Kernel | Throughput | Wall-clock / call | Spread over 7 runs |
 |---|---|---|---|
-| **int8, AVX2 selected at runtime** | **~854 Melem/s** | **~0.31 ms** | 5.6% |
-| `f32`, AVX2 selected at runtime | ~216 Melem/s | ~1.21 ms | 3.8% |
-| int8, scalar kernel forced | ~64 Melem/s | ~4.09 ms | 2.3% |
-| `f32`, scalar kernel forced | ~64 Melem/s | ~4.08 ms | 3.0% |
+| **int8, AVX2 selected at runtime** | **~841 Melem/s** | **~0.31 ms** | 11% |
+| `f32`, AVX2 selected at runtime | ~222 Melem/s | ~1.18 ms | 12% |
+| int8, scalar kernel forced | ~65 Melem/s | ~4.00 ms | 7% |
+| `f32`, scalar kernel forced | ~65 Melem/s | ~4.04 ms | 11% |
 
-The vectorized int8 kernel is ~4.0× the vectorized `f32` one — a little more
-than the 4× the lane count alone would predict, because the batched posterior
-update also moves 16 `i16` lanes per instruction where the `f32` kernel has
-to scatter its deltas one at a time. The two *scalar* rows are the control
+The vectorized int8 kernel is ~3.8× the vectorized `f32` one, close to the
+4× ratio of their lane counts. The two *scalar* rows are the control
 that makes that reading safe: narrowing the number format buys nothing
 without SIMD, and they agree to within their own run-to-run spread, so the
 gap in the first two rows is the register width and not the arithmetic.
 
 Both int8 rows come from the same tool and the same runs as the `f32` rows
-beside them, so the ratio does not depend on §5.2's older cross-language
+beside them, so the ratio does not depend on §5.2's cross-language
 table. §5.0's variance note applies with particular force here: this kernel
 is short enough that a busy machine changes the answer, and the same
 measurement taken under an unrelated multi-core workload on this host
@@ -924,11 +922,11 @@ RESULT: PASS -- decoded info bits matched the encoded input exactly
 ```
 
 QEMU exits 0 — the firmware's own semihosting exit call, not a timeout.
-Size, measured the same day with `llvm-size` on that build's `--release`
+Size, measured 2027-01-01 with `size` (rustc 1.101.0) on that build's `--release`
 output (`opt-level = "z"`, LTO, one codegen unit):
 
 ```
-.text:  35,288 bytes (~34.5 KiB)  -- LDPC encoder/decoder + cortex-m-rt + panic/semihosting handlers + allocator
+.text:  36,352 bytes (~35.5 KiB)  -- LDPC encoder/decoder + cortex-m-rt + panic/semihosting handlers + allocator
 .data:       0 bytes              -- no initialized-nonzero globals
 .bss:  106,532 bytes (~104.0 KiB) -- almost entirely a 104 KiB static heap, bisected against real QEMU runs, not guessed
 ```

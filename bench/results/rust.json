@@ -1,14 +1,14 @@
 [
-  {"lang":"rust","impl":"encode_into","shard_len":256,"data_shards":10,"parity_shards":4,"payload_bytes":2560,"ns_per_iter":5545.1,"mib_per_s":440.3},
-  {"lang":"rust","impl":"encode_with_tables_chunked","shard_len":256,"data_shards":10,"parity_shards":4,"payload_bytes":2560,"ns_per_iter":3041.6,"mib_per_s":802.7},
-  {"lang":"rust","impl":"encode_with_avx2","shard_len":256,"data_shards":10,"parity_shards":4,"payload_bytes":2560,"ns_per_iter":192.0,"mib_per_s":12718.4},
-  {"lang":"rust","impl":"encode_into","shard_len":1024,"data_shards":10,"parity_shards":4,"payload_bytes":10240,"ns_per_iter":21862.6,"mib_per_s":446.7},
-  {"lang":"rust","impl":"encode_with_tables_chunked","shard_len":1024,"data_shards":10,"parity_shards":4,"payload_bytes":10240,"ns_per_iter":11960.8,"mib_per_s":816.5},
-  {"lang":"rust","impl":"encode_with_avx2","shard_len":1024,"data_shards":10,"parity_shards":4,"payload_bytes":10240,"ns_per_iter":655.9,"mib_per_s":14888.7},
-  {"lang":"rust","impl":"encode_into","shard_len":4096,"data_shards":10,"parity_shards":4,"payload_bytes":40960,"ns_per_iter":94046.6,"mib_per_s":415.4},
-  {"lang":"rust","impl":"encode_with_tables_chunked","shard_len":4096,"data_shards":10,"parity_shards":4,"payload_bytes":40960,"ns_per_iter":48642.7,"mib_per_s":803.1},
-  {"lang":"rust","impl":"encode_with_avx2","shard_len":4096,"data_shards":10,"parity_shards":4,"payload_bytes":40960,"ns_per_iter":2878.8,"mib_per_s":13569.0},
-  {"lang":"rust","impl":"encode_into","shard_len":16384,"data_shards":10,"parity_shards":4,"payload_bytes":163840,"ns_per_iter":348639.5,"mib_per_s":448.2},
-  {"lang":"rust","impl":"encode_with_tables_chunked","shard_len":16384,"data_shards":10,"parity_shards":4,"payload_bytes":163840,"ns_per_iter":247918.1,"mib_per_s":630.2},
-  {"lang":"rust","impl":"encode_with_avx2","shard_len":16384,"data_shards":10,"parity_shards":4,"payload_bytes":163840,"ns_per_iter":18514.1,"mib_per_s":8439.5}
+  {"lang":"rust","impl":"encode_into","shard_len":256,"data_shards":10,"parity_shards":4,"payload_bytes":2560,"ns_per_iter":5299.9,"mib_per_s":460.7},
+  {"lang":"rust","impl":"encode_with_tables_chunked","shard_len":256,"data_shards":10,"parity_shards":4,"payload_bytes":2560,"ns_per_iter":2753.3,"mib_per_s":886.7},
+  {"lang":"rust","impl":"encode_with_avx2","shard_len":256,"data_shards":10,"parity_shards":4,"payload_bytes":2560,"ns_per_iter":197.0,"mib_per_s":12390.9},
+  {"lang":"rust","impl":"encode_into","shard_len":1024,"data_shards":10,"parity_shards":4,"payload_bytes":10240,"ns_per_iter":21234.2,"mib_per_s":459.9},
+  {"lang":"rust","impl":"encode_with_tables_chunked","shard_len":1024,"data_shards":10,"parity_shards":4,"payload_bytes":10240,"ns_per_iter":11189.9,"mib_per_s":872.7},
+  {"lang":"rust","impl":"encode_with_avx2","shard_len":1024,"data_shards":10,"parity_shards":4,"payload_bytes":10240,"ns_per_iter":665.9,"mib_per_s":14666.1},
+  {"lang":"rust","impl":"encode_into","shard_len":4096,"data_shards":10,"parity_shards":4,"payload_bytes":40960,"ns_per_iter":85511.7,"mib_per_s":456.8},
+  {"lang":"rust","impl":"encode_with_tables_chunked","shard_len":4096,"data_shards":10,"parity_shards":4,"payload_bytes":40960,"ns_per_iter":48098.5,"mib_per_s":812.1},
+  {"lang":"rust","impl":"encode_with_avx2","shard_len":4096,"data_shards":10,"parity_shards":4,"payload_bytes":40960,"ns_per_iter":2787.9,"mib_per_s":14011.3},
+  {"lang":"rust","impl":"encode_into","shard_len":16384,"data_shards":10,"parity_shards":4,"payload_bytes":163840,"ns_per_iter":348149.3,"mib_per_s":448.8},
+  {"lang":"rust","impl":"encode_with_tables_chunked","shard_len":16384,"data_shards":10,"parity_shards":4,"payload_bytes":163840,"ns_per_iter":194481.7,"mib_per_s":803.4},
+  {"lang":"rust","impl":"encode_with_avx2","shard_len":16384,"data_shards":10,"parity_shards":4,"payload_bytes":163840,"ns_per_iter":14696.0,"mib_per_s":10632.1}
 ]

@@ -127,13 +127,13 @@ mangle silently.) This is exactly how the run above was produced.
 
 ## Measured size
 
-Measured 2026-08-19 with `llvm-size` on the `--release` build described
+Measured 2027-01-01 with `size` (rustc 1.101.0) on the `--release` build described
 above (`opt-level = "z"`, LTO on, one codegen unit — see this package's
 `Cargo.toml`):
 
 | Section | Bytes | What it is |
 |---|---|---|
-| `.text` | 35,288 (~34.5 KiB) | Code: the QC-LDPC encoder/decoder, `cortex-m-rt`'s runtime, the panic and semihosting handlers, and the allocator — flashed to FLASH. |
+| `.text` | 36,352 (~35.5 KiB) | Code: the QC-LDPC encoder/decoder, `cortex-m-rt`'s runtime, the panic and semihosting handlers, and the allocator — flashed to FLASH. |
 | `.data` | 0 | No initialized-nonzero globals. |
 | `.bss` | 106,532 (~104.0 KiB) | Zero-initialized RAM: almost entirely the 104 KiB static heap `main.rs` provisions (`HEAP_SIZE`) — see below for where that number comes from. |
 
