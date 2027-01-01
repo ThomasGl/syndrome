@@ -154,7 +154,7 @@ required-features = ["bench-export"]
 [dev-dependencies]
 proptest = "1.4"
 once_cell = "1.20"
-criterion = { version = "0.5", features = ["html_reports"] }
+criterion = { version = "0.8", features = ["html_reports"] }
 # Unconditional (not the optional `no_std`-gated one): `cargo test --features
 # no_std` does not build -- test code throughout the crate uses Vec/Box
 # implicitly via std's prelude and was never ported (no `#[cfg(test)]` code
