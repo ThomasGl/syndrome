@@ -78,12 +78,15 @@ fi
 echo ""
 echo "── Python: rs_encode.py ────────────────────────────────────────────────"
 if command -v python3 >/dev/null 2>&1; then
-    # Install reedsolo if missing (into user site-packages; no root needed).
-    if ! python3 -c "import reedsolo" 2>/dev/null; then
-        warn "reedsolo not found — attempting: pip install --user reedsolo"
-        pip install --user reedsolo 2>&1 || warn "pip install failed; python_reedsolo bars will be absent from charts"
+    # With uv, reedsolo comes from a temporary environment built on this same
+    # python3. Without it, nothing is installed and the script skips reedsolo.
+    PY=(python3)
+    if command -v uv >/dev/null 2>&1; then
+        PY=(uv run --no-project --python "$(command -v python3)" --with-requirements bench/python/requirements.txt python)
+    elif ! python3 -c "import reedsolo" 2>/dev/null; then
+        warn "uv and reedsolo not found — python_reedsolo will be skipped (install uv: https://docs.astral.sh/uv/)"
     fi
-    if python3 bench/python/rs_encode.py "$RESULTS_DIR" 2>&1; then
+    if "${PY[@]}" bench/python/rs_encode.py "$RESULTS_DIR" 2>&1; then
         ok "python.json + python_same_algo.checksum written"
     else
         fail "Python rs_encode.py failed"
