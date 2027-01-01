@@ -62,7 +62,7 @@ rustdoc-args = ["--html-in-header", "katex-header.html"]
 all-features = true
 
 [dependencies]
-core_affinity = { version = "0.6", optional = true }
+core_affinity = { version = "0.8", optional = true }
 # Optional: only `src/bin/{ber_sim,ldpc_pipeline_bench,ldpc_convergence_export}.rs`
 # use it, and those exporters are excluded from the published tarball (see
 # `exclude` above). Gated behind the `bench-export` feature below rather than
