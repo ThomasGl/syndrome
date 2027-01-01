@@ -209,6 +209,18 @@ syndrome/
 
 **Prerequisites:** Rust stable ≥ 1.97 (Rust 2024 edition)
 
+Add the library to your project with `cargo add syndrome`, or in `Cargo.toml`:
+
+```toml
+[dependencies]
+syndrome = "0.7"
+```
+
+Version 0.7 changes the `SpscRing` and `LdpcPipeline::release` APIs; see
+[CHANGELOG.md](https://github.com/ThomasGl/syndrome/blob/master/CHANGELOG.md).
+
+To work on the library itself, clone the repository:
+
 ```bash
 # Build
 cargo build --release
