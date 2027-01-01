@@ -4,6 +4,7 @@
 [![Crates.io](https://img.shields.io/crates/v/syndrome.svg)](https://crates.io/crates/syndrome)
 [![docs.rs](https://img.shields.io/docsrs/syndrome)](https://docs.rs/syndrome)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
+[![DOI](https://zenodo.org/badge/DOI/10.5281/zenodo.25870146.svg)](https://doi.org/10.5281/zenodo.25870146)
 [![Rust](https://img.shields.io/badge/rust-1.97%2B-orange.svg)](https://www.rust-lang.org/)
 [![Tests](https://img.shields.io/badge/tests-530%20passing-brightgreen)](tests/)
 [![Examples](https://img.shields.io/badge/examples-14%20runnable-brightgreen)](examples/)
@@ -1299,7 +1300,8 @@ How fast can Rust decode LDPC compared to C++?*
 
 If you use `syndrome` in your work, please cite it using
 [CITATION.cff](https://github.com/ThomasGl/syndrome/blob/master/CITATION.cff)
-(the "Cite this repository" button on GitHub).
+(the "Cite this repository" button on GitHub). The DOI for all versions is
+[10.5281/zenodo.25870146](https://doi.org/10.5281/zenodo.25870146).
 
 ## Security
 
