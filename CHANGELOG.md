@@ -5,6 +5,34 @@ All notable changes to this project are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.7.0] — 2027-01-01
+
+### Added
+
+- `ViterbiDecoder::decode_hard_into` and `decode_soft_into`, which reuse the
+  caller's output buffer.
+- `bluetooth::le_crc24` and `bluetooth::le_whiten` for LE packets.
+- `SpscRing::split` and `SpscRing::channel`, returning the single producer and
+  consumer (exported as `SpscProducer` and `SpscConsumer`).
+- Examples `10_controller_jitter`, `11_hifi_crossover`, `12_telemetry_burst`,
+  `13_le_coded_link` and `14_access_command`.
+
+### Changed
+
+- **Breaking:** `SpscRing::try_push`, `try_pop`, `push_slice` and `pop_slice`
+  take `&mut self`. To use the ring from two threads, call `split()` or
+  `channel()` to get its single producer and single consumer.
+- **Breaking:** sharing an `SpscRing<T, N>` between threads requires `T: Send`.
+- `LdpcPipeline::submit` returns a frame from another pipeline as `Err`, and
+  `release` hands it back as `Some`.
+- **Breaking:** `LdpcPipeline::release` returns `Option<LdpcFrame>`.
+
+### Fixed
+
+- Memory safety: an `LdpcFrame` used after its pipeline was dropped read freed
+  memory; frames from one pipeline could alias slots of another; and safe code
+  could run two producers on one `SpscRing`.
+
 ## [0.6.1] — 2026-08-20
 
 ### Fixed

@@ -51,7 +51,7 @@ All four implementations use the **identical** algorithm:
 | Rust      | stable (cargo + rustc) |
 | g++       | any C++17-capable version |
 | Python    | 3.10+ |
-| reedsolo  | `pip install reedsolo` (auto-installed by `run_all.sh` if missing) |
+| reedsolo  | Provided by `uv` when `run_all.sh` finds it; otherwise install it yourself or the baseline is skipped |
 
 ## License note
 

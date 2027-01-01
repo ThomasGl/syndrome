@@ -138,7 +138,7 @@ pub fn bits_to_bytes(bits: &[u8], bytes: &mut [u8]) -> Result<(), FecError> {
             "bit buffer contains a value other than 0 or 1",
         ));
     }
-    for (byte_idx, chunk) in bits.chunks_exact(8).enumerate() {
+    for (byte_idx, chunk) in bits.as_chunks::<8>().0.iter().enumerate() {
         let mut byte = 0u8;
         for &bit in chunk {
             byte = (byte << 1) | bit;

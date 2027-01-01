@@ -5,8 +5,8 @@
 [![docs.rs](https://img.shields.io/docsrs/syndrome)](https://docs.rs/syndrome)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
 [![Rust](https://img.shields.io/badge/rust-1.97%2B-orange.svg)](https://www.rust-lang.org/)
-[![Tests](https://img.shields.io/badge/tests-486%20passing-brightgreen)](tests/)
-[![Examples](https://img.shields.io/badge/examples-9%20runnable-brightgreen)](examples/)
+[![Tests](https://img.shields.io/badge/tests-530%20passing-brightgreen)](tests/)
+[![Examples](https://img.shields.io/badge/examples-14%20runnable-brightgreen)](examples/)
 [![5G NR](https://img.shields.io/badge/5G%20NR-TS%2038.212-blue)](src/transport_block.rs)
 [![Wi-Fi 7](https://img.shields.io/badge/Wi--Fi%207-802.11be-blue)](src/wifi.rs)
 
@@ -41,10 +41,10 @@ see [`bench/README.md`](bench/README.md#ldpc-convergence-gif) to regenerate.*
 | **Algorithms** | 9 cores: Hamming, Golay, BCH, Reed-Solomon, Viterbi, Turbo, QC-LDPC LOMS, Polar SC/CA-SCL, CRC family |
 | **SIMD** | AVX2 kernels in LDPC, RS, Viterbi, and Turbo (x86-64, runtime-detected, scalar-equivalence-tested); GFNI-accelerated GF(256) multiply for RS where available, AVX2 VPSHUFB nibble-table fallback elsewhere; NEON (AArch64) |
 | **Concurrency** | Lock-free SPSC ring buffer, multi-worker LDPC pipeline, per-core affinity |
-| **Tests** | 486 across unit (incl. multi-threaded SPSC stress + exhaustive Hamming H-matrix proof + exhaustive GFNI bit-matrix proof + χ² channel-normality test), integration (5G NR + Wi-Fi), LDPC offset-β validation, media reconstruction, reference vectors, robustness, and doctests — run `cargo test --all` for the current per-category split (it shifts release to release) |
-| **Examples** | 9 runnable, heavily-commented teaching examples (`cargo run --example …`) |
-| **Allocations** | Zero heap allocation inside the decode hot-paths |
-| **Benchmarks** | RS: ~162/90 Gbit/s encode/decode (GFNI, AVX2 VPSHUFB fallback), LDPC: ~219 Melem/s · all numbers from running code |
+| **Tests** | 530 across unit (incl. multi-threaded SPSC stress + exhaustive Hamming H-matrix proof + exhaustive GFNI bit-matrix proof + χ² channel-normality test), integration (5G NR + Wi-Fi), LDPC offset-β validation, media reconstruction, reference vectors, robustness, and doctests — run `cargo test --all` for the current per-category split (it shifts release to release) |
+| **Examples** | 14 runnable, heavily-commented teaching examples (`cargo run --example …`) |
+| **Allocations** | Zero heap allocation inside the LDPC decode loop |
+| **Benchmarks** | RS: ~155/87 Gbit/s encode/decode (GFNI, AVX2 VPSHUFB fallback), LDPC: ~222 Melem/s · all numbers from running code |
 
 ### The algorithm portfolio — one library, every generation
 
@@ -89,13 +89,13 @@ decoders. When either standard ratifies a genuinely new code, it gets a row.
 
 ## Plain-English Summary *(for recruiters and non-specialists)*
 
-> **The one-sentence version:** this library implements the error-correction algorithms that live inside every 5G phone chip, Wi-Fi router, and satellite terminal — in Rust, matching hand-optimised C++ speed.
+> **The one-sentence version:** this library implements the error-correction algorithms that live inside every 5G phone chip, Wi-Fi router, and satellite terminal — in Rust, with AVX2 and NEON acceleration.
 
 ### What problem does it solve?
 
 Every radio link, storage device, and network connection corrupts data.  Noise adds errors; packets get dropped; storage cells flip bits over time.  **Forward Error Correction (FEC)** adds mathematical redundancy so the receiver can reconstruct the original without asking for a retransmission.  It is the invisible backbone of every wireless standard, streaming platform, and storage system built after 2000.
 
-Think of it like a smarter parity bit: a 5G base station transmits 26,000-bit blocks with enough redundancy that the phone can recover the original even when ~30% of the received bits are wrong — all within ~2 milliseconds on the baseband chip.
+Think of it like a smarter parity bit: a 5G base station transmits 26,000-bit blocks with redundancy that lets the phone recover the original even though many of the received bits are wrong.
 
 ### Why does this implementation stand out?
 
@@ -105,9 +105,25 @@ Think of it like a smarter parity bit: a 5G base station transmits 26,000-bit bl
 | **Every generation of FEC** | Nine codes from Golay (1949, flew on Voyager) through Turbo (4G LTE) to LDPC/Polar (5G) — the complete evolution in one consistent API |
 | **Multi-standard** | One codebase covers 5G NR, LTE, Wi-Fi 6/7, and 6G research extensions |
 | **Speed** | AVX2 SIMD path beats the C++ scalar reference; NEON path for ARM |
-| **Memory discipline** | Zero heap allocation inside the decode inner loop; flat layout; cache-aligned |
+| **Memory discipline** | Zero heap allocation inside the LDPC decode loop; flat layout; cache-aligned |
 | **End-to-end proof** | Audio and video payload reconstruction tests assert perfect bit recovery through simulated AWGN noise |
 | **Concurrency** | Lock-free SPSC pipeline — no OS mutex on the decode hot path |
+
+---
+
+## Where FEC fits
+
+`syndrome` supplies one layer of a communication or storage system: adding
+redundancy to bits and recovering them. These are areas where that layer is
+relevant, and what a product needs besides it.
+
+| Area | Where FEC applies | Not provided here |
+|---|---|---|
+| Proprietary radios: telemetry, motorsport, drones | Coding and decoding for a link whose physical layer you control | Modulation, synchronisation, RF, encryption |
+| Wireless audio and game controllers | Custom or software-defined radios; studying Bluetooth LE Coded and BR/EDR coding | Codecs and pairing. On standard Bluetooth chips the radio controller does the FEC |
+| Vehicle keys and access cards | Correcting noise on a custom link (integrity still needs a CRC, authenticity a MAC) | Any security: authentication, cryptography and relay-attack protection are separate and essential |
+| Medical devices | Research and prototyping of telemetry links | Regulatory qualification. The library has no safety certification |
+| Storage and satellite links | Reed-Solomon, BCH, CCSDS codes | Framing and derandomisation for CCSDS |
 
 ---
 
@@ -153,9 +169,12 @@ syndrome/
 │   ├── ccsds_rs.rs         — CCSDS 131.0-B-3 outer RS(255,223): evaluation-based GF(256) code, interleaving depths 1/2/3/4/5/8
 │   ├── golay.rs            — Extended Golay(24,12,8): syndrome-table 3-error correction
 │   ├── hamming.rs          — Hamming(7,4) encode/decode
+│   ├── bluetooth.rs        — LE Coded PHY and BR/EDR coding, LE CRC-24 and whitening
+│   ├── bits.rs             — Bytes ↔ one-bit-per-byte converters
 │   │
 │   │   ── Wi-Fi 6 / 7 and 6G ─────────────────────────────────────────
 │   ├── wifi.rs             — 802.11ax/be MCS tables, LDPC parameter selection
+│   ├── wifi_rate_matching.rs — 802.11 shortening and puncturing
 │   ├── wifi_ldpc_tables.rs — Real 802.11 Annex R/F shift matrices, all 12 (Z,R)
 │   ├── sixg.rs             — IMT-2030 profiles, AMC ladder, 4096-QAM, 8 Mbit TB
 │   │
@@ -163,12 +182,12 @@ syndrome/
 │   ├── channel_sim.rs      — BPSK AWGN simulator, Box-Muller, xorshift64 PRNG
 │   │
 │   │   ── Infrastructure ───────────────────────────────────────────────
-│   ├── spsc_queue.rs       — Lock-free SPSC ring buffer (AtomicUsize, ~1.1 ns)
+│   ├── spsc_queue.rs       — Lock-free SPSC ring buffer (AtomicUsize, ~4.5 ns push + pop)
 │   ├── ldpc_pipeline.rs    — Multi-worker LDPC pipeline, per-core affinity
 │   ├── affinity.rs         — Thread-to-core pinning (optional `affinity` feature)
 │   ├── simd_avx2.rs        — AVX2 inner-loop kernels (x86_64, runtime-detected)
 │   └── simd_neon.rs        — NEON inner-loop kernels (aarch64, compile-gated)
-├── examples/               — 9 runnable teaching examples (see §2)
+├── examples/               — 14 runnable teaching examples (see §2)
 ├── tests/
 │   ├── ldpc_integration.rs     — Encode→decode round-trips + 1-bit error correction
 │   └── media_reconstruction.rs — Audio/video AWGN simulation + perfect reconstruction
@@ -225,6 +244,13 @@ at 01 and work down — every concept builds on the previous one.
 | 05 | `cargo run --example 05_polar_code` | 5G control-channel decoding of a noisy message |
 | 06 | `cargo run --example 06_5g_transport_block` | The full 5G NR chain: CRC → LDPC → AWGN → decode, with a live waterfall |
 | 07 | `cargo run --example 07_lockfree_pipeline` | Frames decoded across worker threads with zero mutexes |
+| 08 | `cargo run --release --example 08_ccsds_convolutional` | CCSDS convolutional inner code |
+| 08b | `cargo run --release --example 08b_ccsds_reed_solomon` | CCSDS outer Reed-Solomon with interleaving |
+| 10 | `cargo run --release --example 10_controller_jitter -- /dev/hidrawN` | Time between a game controller's reports (Linux) |
+| 11 | `cargo run --release --example 11_hifi_crossover` | Linkwitz-Riley crossover and peak limiter |
+| 12 | `cargo run --release --example 12_telemetry_burst` | Telemetry: interleaved Reed-Solomon against a burst |
+| 13 | `cargo run --release --example 13_le_coded_link` | Wireless link: a Bluetooth LE Coded PDU block, encode to decode |
+| 14 | `cargo run --release --example 14_access_command` | Keys and cards: what FEC does and does not protect |
 
 ---
 
@@ -323,6 +349,19 @@ let decoded_soft  = dec.decode_soft(&llr);
 assert_eq!(decoded_soft, info_bits);
 ```
 
+On a hot path, `decode_hard_into` and `decode_soft_into` reuse the caller's
+output vector.
+
+```rust
+use syndrome::viterbi::ViterbiDecoder;
+
+let dec = ViterbiDecoder::new(7)?;
+let coded = dec.encode(&[1, 0, 1, 1, 0, 0, 1]);
+let mut out = Vec::with_capacity(16);
+dec.decode_hard_into(&coded, &mut out); // call once per frame with the same `out`
+assert_eq!(out, [1, 0, 1, 1, 0, 0, 1]);
+```
+
 ### Turbo code (LTE rate-1/3, TS 36.212)
 
 ```rust
@@ -332,7 +371,7 @@ use syndrome::{TurboEncoder, TurboDecoder};
 let enc = TurboEncoder::new(1024)?;
 let mut dec = TurboDecoder::new(1024)?;
 
-let info = vec![1u8, 0, 1, 1 /* … 1024 bits … */];
+let info: Vec<u8> = (0..1024).map(|i| (i % 3 == 0) as u8).collect();
 let mut coded = vec![0u8; enc.output_len()];
 enc.encode(&info, &mut coded)?;
 
@@ -375,6 +414,35 @@ let fixed = golay.decode(&cw, &mut out)?;
 assert_eq!((out, fixed), (info, 3));
 ```
 
+### Bluetooth LE CRC-24 and whitening
+
+```rust
+use syndrome::bluetooth::{le_crc24, le_whiten};
+
+// PDU bits, one per byte, in transmission order. 0x555555 is the
+// advertising-channel CRC seed.
+let mut bits = vec![1u8, 0, 1, 1, 0, 0, 1, 0];
+let crc = le_crc24(&bits, 0x55_5555)?;
+bits.extend_from_slice(&crc);
+
+le_whiten(37, &mut bits)?; // transmitter
+le_whiten(37, &mut bits)?; // receiver: the same call removes it
+assert_eq!(le_crc24(&bits[..8], 0x55_5555)?, crc);
+```
+
+### Single-producer, single-consumer ring
+
+```rust
+use syndrome::SpscRing;
+
+// `channel()` returns the only producer and the only consumer, so each can be
+// moved to its own thread. The capacity must be a power of two.
+let (mut tx, mut rx) = SpscRing::<u32, 8>::channel();
+let sender = std::thread::spawn(move || tx.try_push(7).is_ok());
+assert!(sender.join().unwrap());
+assert_eq!(rx.try_pop(), Some(7));
+```
+
 ### Lock-free LDPC pipeline (multi-worker)
 
 ```rust
@@ -390,7 +458,8 @@ pipe.submit(frame);
 loop {
     if let Some(result) = pipe.try_recv() {
         let _bits = result.hard(); // zero-copy read
-        pipe.release(result);
+        // `Some` would mean the frame belongs to another pipeline.
+        assert!(pipe.release(result).is_none());
         break;
     }
     std::hint::spin_loop();
@@ -401,11 +470,11 @@ loop {
 
 ## 4. Test Suite
 
-### 4.1 Component coverage (485 tests total on x86-64; 483 on AArch64)
+### 4.1 Component coverage (530 tests passing on x86-64)
 
 | Category | Count | Location |
 |---|---|---|
-| Unit tests | 266 (x86-64) / 264 (AArch64) — architecture-specific SIMD equivalence tests only compile for their target | embedded in `src/*.rs` |
+| Unit tests | 294 (x86-64) | embedded in `src/*.rs` |
 | 5G NR LDPC integration (encode→decode round-trips, BG1/BG2) | 7 | `tests/ldpc_integration.rs` |
 | LDPC offset-β validation (BLER sweep with confidence intervals) | 4 (+2 study runs, `#[ignore]`d) | `tests/ldpc_offset_beta_sweep.rs` |
 | int8 LDPC kernel equivalence (scalar vs AVX2, bit-for-bit) | 8 | `tests/ldpc_int8_kernel_equivalence.rs` |
@@ -415,10 +484,11 @@ loop {
 | End-to-end media reconstruction | 4 | `tests/media_reconstruction.rs` |
 | Reference-vector conformance (published known answers) | 14 | `tests/reference_vectors.rs` |
 | Robustness (hostile/degenerate inputs, no panics) | 38 | `tests/robustness.rs` |
-| Rustdoc LaTeX survives markdown's escape pass (+ real KaTeX parse when installed) | 3 | `tests/doc_math.rs` |
+| Rustdoc LaTeX survives markdown's escape pass (+ real KaTeX parse when installed) | 4 | `tests/doc_math.rs` |
+| Allocation count on warm Viterbi and CCSDS decoding | 1 | `tests/zero_alloc.rs` |
 | SPSC memory-ordering model check (loom, exhaustive) | 5 — not counted above; needs `--cfg loom` | `tests/loom_spsc.rs` |
-| Miri over the non-SIMD `unsafe` (SPSC ring, LDPC frame pool) | 14 of the unit tests above, re-run under `cargo miri` | `spsc_queue`, `ldpc_pipeline` |
-| Doctests | 133 | `///` examples in all public API |
+| Miri over the non-SIMD `unsafe` (SPSC ring, LDPC frame pool) | 19 of the unit tests above, re-run under `cargo miri` | `spsc_queue`, `ldpc_pipeline` |
+| Doctests | 148 | `///` examples in all public API |
 
 Two suites deserve a note. The **reference-vector suite** pins each codec to
 *external* ground truth — CRC polynomials against the reveng catalogue,
@@ -509,15 +579,15 @@ Uniform metric: **information-bit throughput** (payload bits per second — pari
 
 | Algorithm | Configuration | Encode | Decode | Decoder implementation |
 |---|---|---|---|---|
-| Reed-Solomon | RS(10,4), 4 KiB shards | **161.7 Gbit/s** | **89.5 Gbit/s** | Reconstruction runs through the same GFNI/AVX2 kernel as encode; allocation-free per call |
-| CRC-24A | 6144-bit block | **3.89 Gbit/s** | — (detection) | 256-entry byte table (nibble table for CRC-6) |
-| Golay | (24,12), syndrome table | 1.80 Gbit/s | 653 Mbit/s | O(1) syndrome-table lookup |
-| Hamming | (7,4), table | 2.36 Gbit/s | 1.05 Gbit/s | Table lookup |
-| BCH | (255,223,t=4) | **1.22 Gbit/s** | **262 Mbit/s** | Weight-proportional syndrome tables + per-β Chien multiply tables + byte-wise LFSR (~70 KiB tables) |
-| Viterbi | K=7, R=1/2, soft | 572 Mbit/s | **30.8 Mbit/s** | AVX2 ACS: all 64 trellis states per step in 8-wide lanes, shuffle-deinterleaved butterflies |
-| Polar | (1024,512), SC | 130 Mbit/s | **36.8 Mbit/s** | Allocation-free recursion; partial sums in O(N log N) via GF(2) linearity; branch-free f/g kernels |
-| Turbo | LTE K=1024, 8 iter | 327 Mbit/s | **20.1 Mbit/s** | AVX2 BCJR: 8 states per register, bit-identical to scalar (sign-exact ±1 arithmetic, no FMA) |
-| QC-LDPC | BG1 Z=384, 10 iter | **1.93 Gbit/s** | 11.6 Mbit/s | AVX2/NEON layered offset min-sum (§5.2). Encode uses the sparse double-diagonal solve, derived programmatically from the 3GPP tables |
+| Reed-Solomon | RS(10,4), 4 KiB shards | **155.5 Gbit/s** | **87.5 Gbit/s** | Reconstruction runs through the same GFNI/AVX2 kernel as encode |
+| CRC-24A | 6144-bit block | **3.79 Gbit/s** | — (detection) | 256-entry byte table (nibble table for CRC-6) |
+| Golay | (24,12), syndrome table | 1.88 Gbit/s | 670 Mbit/s | O(1) syndrome-table lookup |
+| Hamming | (7,4), table | 2.46 Gbit/s | 1.06 Gbit/s | Table lookup |
+| BCH | (255,223,t=4) | **1.19 Gbit/s** | **252 Mbit/s** | Weight-proportional syndrome tables + per-β Chien multiply tables + byte-wise LFSR (~70 KiB tables) |
+| Viterbi | K=7, R=1/2, soft | 638 Mbit/s | **31.3 Mbit/s** | AVX2 ACS: all 64 trellis states per step in 8-wide lanes, shuffle-deinterleaved butterflies |
+| Polar | (1024,512), SC | 127 Mbit/s | **38.4 Mbit/s** | Allocation-free recursion; partial sums in O(N log N) via GF(2) linearity; branch-free f/g kernels |
+| Turbo | LTE K=1024, 8 iter | 317 Mbit/s | **19.4 Mbit/s** | AVX2 BCJR: 8 states per register, bit-identical to scalar (sign-exact ±1 arithmetic, no FMA) |
+| QC-LDPC | BG1 Z=384, 10 iter | **1.65 Gbit/s** | 11.3 Mbit/s | AVX2/NEON layered offset min-sum (§5.2). Encode uses the sparse double-diagonal solve, derived programmatically from the 3GPP tables |
 
 The pattern is the story of modern FEC: **the stronger the code, the more the decoder costs.** Table-driven classics decode at line rate but correct little; the capacity-approaching iterative codes (Turbo, LDPC, Polar) pay orders of magnitude more per bit — which is exactly why production basebands parallelise them across cores and SIMD lanes (see §5.2 and the pipeline in §3).
 
@@ -525,8 +595,8 @@ Every SIMD path keeps its scalar implementation as a tested reference, and the t
 
 Reproduce: `cargo run --release --bin algo_bench_export` → `bench/results/algos.json` → `python bench/dashboard/gen_charts.py`.
 
-Every figure above is one run of that command, and the table is regenerated
-from the `algos.json` it writes. Two things are worth knowing about how it
+Every figure above is the median of seven runs of that command, and
+`algos.json` holds the median record of each row. Two things are worth knowing about how it
 measures, because the obvious approach gets both wrong on a shared,
 virtualized host (this crate develops on WSL2):
 
@@ -548,7 +618,7 @@ virtualized host (this crate develops on WSL2):
   averaging them in.
 
 With both in place, repeated runs of the same binary on the same tree agree
-to roughly 5–7% on most rows. Two caveats remain. Erasure-decode figures
+to roughly 5–15% on most rows. Two caveats remain. Erasure-decode figures
 subtract one timed measurement from another to exclude setup cost, and a
 difference of two noisy quantities is noisier than either, so those rows move
 more. And rows differing by less than ~10% still should not be read as
@@ -565,12 +635,12 @@ process, which removes even the between-run component.
 
 | Implementation | 256 B | 1 KiB | 4 KiB | 16 KiB |
 |---|---|---|---|---|
-| **Rust `encode_with_avx2` (GFNI)** | **~12.4 GiB/s** | **~14.3 GiB/s** | **~13.7 GiB/s** | **~10.2 GiB/s** |
-| Rust `encode_with_tables_chunked` | ~843 MiB/s | ~869 | ~839 | ~853 |
-| Rust `encode_into` | ~533 MiB/s | ~661 | ~657 | ~655 |
-| C++ same-algorithm `-O3 -march=native` | ~552 MiB/s | ~494 | ~616 | ~614 |
-| Python same-algorithm | ~2.7 MiB/s | ~2.4 | ~2.3 | ~2.3 |
-| Python `reedsolo` library | ~2.0 MiB/s | ~2.2 | ~2.1 | ~2.2 |
+| **Rust `encode_with_avx2` (GFNI)** | **~12.1 GiB/s** | **~14.3 GiB/s** | **~13.7 GiB/s** | **~10.4 GiB/s** |
+| Rust `encode_with_tables_chunked` | ~887 MiB/s | ~873 | ~812 | ~803 |
+| Rust `encode_into` | ~461 MiB/s | ~460 | ~457 | ~449 |
+| C++ same-algorithm `-O3 -march=native` | ~488 MiB/s | ~528 | ~507 | ~508 |
+| Python same-algorithm | ~2.3 MiB/s | ~2.0 | ~2.0 | ~2.0 |
+| Python `reedsolo` library | ~1.9 MiB/s | ~2.2 | ~2.1 | ~2.2 |
 
 `encode_with_avx2` runtime-detects GFNI first: multiplying by a fixed `GF(256)` coefficient is GF(2)-linear in the byte's bit representation, so it reduces to one `_mm256_gf2p8affine_epi64_epi8` per 32 bytes against a per-coefficient 8×8 bit matrix derived once in `precompute_mul_tables`. Where GFNI isn't available it falls back to VPSHUFB nibble-decomposition: `GF_mul(c, x) = lo_tbl[x & 0xF] ^ hi_tbl[x >> 4]`, also 32 bytes/iteration but four shuffle/blend instructions instead of one affine instruction. Both kernels are proven byte-identical to the scalar reference — the GFNI matrix additionally exhaustively, over all 256 coefficients. Rust and C++ produce **byte-identical parity output** (checksum-gated).
 
@@ -584,9 +654,9 @@ a warm-up, reporting medians — so both see the same turbo and thermal state:
 | Shard length | VPSHUFB nibble | GFNI | Speed-up |
 |---|---|---|---|
 | 256 B | 9.1 GiB/s | 13.7 GiB/s | **1.51×** |
-| 1 KiB | 10.9 GiB/s | 18.8 GiB/s | **1.73×** |
-| 4 KiB | 10.9 GiB/s | 18.0 GiB/s | **1.65×** |
-| 16 KiB | 10.1 GiB/s | 13.7 GiB/s | **1.35×** |
+| 1 KiB | 10.8 GiB/s | 18.9 GiB/s | **1.74×** |
+| 4 KiB | 10.5 GiB/s | 17.9 GiB/s | **1.71×** |
+| 16 KiB | 10.2 GiB/s | 14.1 GiB/s | **1.38×** |
 
 Reproduce with `cargo test --release
 reed_solomon::tests::bench_gfni_vs_avx2_nibble -- --ignored --nocapture`. The
@@ -618,11 +688,11 @@ Metric: N × iters / t_call (variable-node-iterations/s).
 
 | Implementation | Throughput | Wall-clock / call |
 |---|---|---|
-| **Rust, AVX2 selected at runtime** | **~219 Melem/s** | **~1.19 ms** |
-| Rust, scalar kernel forced | ~67 Melem/s | ~3.89 ms |
-| C++ scalar `-O3 -march=native` | ~71 Melem/s | ~3.67 ms |
+| **Rust, AVX2 selected at runtime** | **~222 Melem/s** | **~1.18 ms** |
+| Rust, scalar kernel forced | ~65 Melem/s | ~4.04 ms |
+| C++ scalar `-O3 -march=native` | ~71 Melem/s | ~3.69 ms |
 
-All three rows come from one run of `bench/run_all.sh`, decoding the same
+Each row is the median of seven runs of the `bench/run_all.sh` drivers, decoding the same
 codeword for the same number of iterations, on the machine recorded in
 `bench/results/meta.json`. The two Rust rows differ only in which kernel is
 selected: [`decode_layered_offset_min_sum`](src/qc_ldpc.rs) probes the CPU at
@@ -632,8 +702,8 @@ separate decoders. A unit test asserts the two produce identical hard-decision
 output and identical iteration counts on the same input, which is what makes
 the comparison meaningful rather than merely apples-to-apples-looking.
 
-Rust's scalar kernel lands within ~6% of the C++ scalar build of the same
-algorithm, and AVX2 buys ~3.3× over it.
+Rust's scalar kernel lands within ~9% of the C++ scalar build of the same
+algorithm, and AVX2 buys ~3.4× over it.
 
 The Rust/C++ comparison is checksum-gated like the Reed-Solomon one, and
 `bench/run_all.sh` refuses to plot these numbers if the gate fails. What is
@@ -674,10 +744,10 @@ lock-free SPSC ring architecture described in §6.
 
 | Workers | Aggregate throughput | Speed-up vs. 1 worker | Efficiency vs. ideal linear |
 |---|---|---|---|
-| 1 | 133 Melem/s | 1.00× | 100% |
-| 2 | 234 Melem/s | 1.76× | 88% |
-| 4 | 439 Melem/s | 3.31× | 83% |
-| 8 | 550 Melem/s | 4.14× | 52% |
+| 1 | 159 Melem/s | 1.00× | 100% |
+| 2 | 297 Melem/s | 1.87× | 93% |
+| 4 | 537 Melem/s | 3.38× | 84% |
+| 8 | 881 Melem/s | 5.54× | 69% |
 
 Scaling is close to linear through 4 workers here, then falls off at 8. The
 lock-free rings themselves add no serialization at any worker count; what
@@ -686,10 +756,10 @@ AVX2 kernels streaming through 26,112-element buffers, not the queue
 protocol. Take the exact multiplier at each worker count as a snapshot of one
 run rather than a hardware constant — this crate develops on a shared,
 virtualized host (WSL2) whose available throughput swings with whatever else
-the underlying machine is doing; a repeat run below shows the 1-worker figure
-alone ranging from 97 to 154 Melem/s.
+the underlying machine is doing; the 1-worker figure
+alone ranged from 153 to 169 Melem/s over seven runs.
 
-**This is not directly comparable to §5.2's 219 Melem/s single-threaded
+**This is not directly comparable to §5.2's 222 Melem/s single-threaded
 figure — the two decode different workloads, not just through different
 harnesses.** §5.2 decodes a synthetic, never-converging LLR pattern for a
 fixed 10-iteration budget; the per-iteration syndrome check fails on the
@@ -714,20 +784,6 @@ interleaved run rather than from comparing this table to §5.2 directly — and
 why no single percentage is asserted here as the answer. Run the benchmark
 yourself for the figure on your machine, under your load.
 
-This table replaces an earlier, incorrect one — twice. An earlier version of
-`ldpc_pipeline_bench` called `LdpcPipeline::new` — which sizes its worker pool
-from `available_parallelism()`, clamped to 8 — while printing a hardcoded
-`"1 worker thread"` banner, so on any multi-core machine every number it ever
-produced was really a multi-worker aggregate mislabeled as single-threaded.
-Fixed by explicitly sweeping via `LdpcPipeline::with_workers`. The fix
-surfaced a second, smaller problem: the resulting 1-worker figure still didn't
-reconcile with §5.2's, which a same-process interleaved comparison (above)
-traced to workload difference rather than pipeline overhead. That
-investigation also found a genuine small bug — the pipeline worker was
-zeroing its ~474 KiB extrinsic buffer before every decode call
-(`ldpc_pipeline.rs`), redundant with the decoder already doing so internally
-— now removed.
-
 ### 5.2.2 Fixed-point (int8) decode path — what 8-bit messages cost
 
 The decoder has a second number format. `decode_layered_offset_min_sum_i8`
@@ -742,21 +798,19 @@ median across 7 such runs on an idle machine.
 
 | Kernel | Throughput | Wall-clock / call | Spread over 7 runs |
 |---|---|---|---|
-| **int8, AVX2 selected at runtime** | **~854 Melem/s** | **~0.31 ms** | 5.6% |
-| `f32`, AVX2 selected at runtime | ~216 Melem/s | ~1.21 ms | 3.8% |
-| int8, scalar kernel forced | ~64 Melem/s | ~4.09 ms | 2.3% |
-| `f32`, scalar kernel forced | ~64 Melem/s | ~4.08 ms | 3.0% |
+| **int8, AVX2 selected at runtime** | **~841 Melem/s** | **~0.31 ms** | 11% |
+| `f32`, AVX2 selected at runtime | ~222 Melem/s | ~1.18 ms | 12% |
+| int8, scalar kernel forced | ~65 Melem/s | ~4.00 ms | 7% |
+| `f32`, scalar kernel forced | ~65 Melem/s | ~4.04 ms | 11% |
 
-The vectorized int8 kernel is ~4.0× the vectorized `f32` one — a little more
-than the 4× the lane count alone would predict, because the batched posterior
-update also moves 16 `i16` lanes per instruction where the `f32` kernel has
-to scatter its deltas one at a time. The two *scalar* rows are the control
+The vectorized int8 kernel is ~3.8× the vectorized `f32` one, close to the
+4× ratio of their lane counts. The two *scalar* rows are the control
 that makes that reading safe: narrowing the number format buys nothing
 without SIMD, and they agree to within their own run-to-run spread, so the
 gap in the first two rows is the register width and not the arithmetic.
 
 Both int8 rows come from the same tool and the same runs as the `f32` rows
-beside them, so the ratio does not depend on §5.2's older cross-language
+beside them, so the ratio does not depend on §5.2's cross-language
 table. §5.0's variance note applies with particular force here: this kernel
 is short enough that a busy machine changes the answer, and the same
 measurement taken under an unrelated multi-core workload on this host
@@ -845,8 +899,10 @@ The waterfall region (0.5 → 1.5 dB) represents **~6 dB coding gain** over unco
 
 ### 5.5 SPSC ring
 
+Reproduce with `cargo bench --bench fec_bench -- spsc_ring`.
+
 ```
-push + pop: ~1.1 ns  (AtomicUsize head/tail, no syscall)
+push + pop: ~4.5 ns  (AtomicUsize head/tail, no syscall)
 ```
 
 ### 5.6 no_std embedded firmware footprint
@@ -866,33 +922,19 @@ RESULT: PASS -- decoded info bits matched the encoded input exactly
 ```
 
 QEMU exits 0 — the firmware's own semihosting exit call, not a timeout.
-Size, measured the same day with `llvm-size` on that build's `--release`
+Size, measured 2027-01-01 with `size` (rustc 1.101.0) on that build's `--release`
 output (`opt-level = "z"`, LTO, one codegen unit):
 
 ```
-.text:  35,288 bytes (~34.5 KiB)  -- LDPC encoder/decoder + cortex-m-rt + panic/semihosting handlers + allocator
+.text:  36,352 bytes (~35.5 KiB)  -- LDPC encoder/decoder + cortex-m-rt + panic/semihosting handlers + allocator
 .data:       0 bytes              -- no initialized-nonzero globals
 .bss:  106,532 bytes (~104.0 KiB) -- almost entirely a 104 KiB static heap, bisected against real QEMU runs, not guessed
 ```
 
-That heap size is itself a real-execution finding, not a static guess — and
-it was bisected *twice*. The first version of this demo shipped with a
-64 KiB heap chosen without measurement, and the first time it actually ran,
-it hit a real failed allocation partway through decode; bisecting against
-real QEMU 6.2 runs found 64 KiB fails, 96 KiB is the smallest size that
-completes, and 128 KiB shipped as that floor plus headroom. That bisection
-was built on a wrong assumption, though: `embedded-demo/memory.x` claimed
-176 KiB of contiguous RAM, but the real STM32F405 this demo runs against
-only has 128 KiB contiguous at that address (the rest is non-contiguous
-core-coupled memory a single-region linker script can't reach) — QEMU 6.2
-didn't enforce that boundary, but QEMU 8.2.2 (what this crate's CI actually
-runs) correctly does, and caught it with a boot-time fault the first time
-this release's CI ran. Fixed by correcting `memory.x` to the real 128 KiB
-and re-bisecting the heap against it with the same QEMU version CI uses:
-64 KiB still fails, 96 KiB is still the real floor, 104 KiB ships as that
-floor plus the ~24 KiB of headroom the smaller RAM budget leaves for the
-stack. See `embedded-demo/README.md`'s "Measured size" section and
-`embedded-demo/src/main.rs`'s module doc for the full story.
+The heap size is measured by running the image, not estimated: on this
+machine model 64 KiB fails, 96 KiB is the smallest size that completes, and
+104 KiB leaves headroom within the STM32F405's 128 KiB of contiguous RAM. See
+`embedded-demo/README.md`'s "Measured size" section.
 
 What this still does **not** include: hardware timing. QEMU's Cortex-M core
 runs under dynamic binary translation, not a cycle-accurate model of any
@@ -1075,31 +1117,40 @@ Every phone call or data session on a 5G network. Your phone's baseband chip (e.
 
 **Code path:** [src/qc_ldpc.rs](src/qc_ldpc.rs) → [src/simd_avx2.rs](src/simd_avx2.rs)
 
-### 8.2 — Starlink satellite internet
+### 8.2 — Satellite links
 
-Starlink uses DVB-S2X, which mandates QC-LDPC codes.  At ~500 Mbit/s downlink, the decoder must handle one frame every few milliseconds.  Multi-worker pipelines like `LdpcPipeline::with_workers` are how production hardware achieves this: frames dispatch across decoder cores so throughput is sustained even as individual decode calls take ~2 ms.
+Satellite systems pair long block codes with iterative decoding; DVB-S2, for
+example, uses LDPC with a BCH outer code. The DVB-S2 code tables are not
+implemented here. `LdpcPipeline::with_workers` shows the pattern such a
+receiver needs: frames dispatched across decoder cores.
 
 **Code path:** [src/ldpc_pipeline.rs](src/ldpc_pipeline.rs)
 
-### 8.3 — QR code scanning
+### 8.3 — QR codes
 
-QR codes embed RS erasure codes over GF(256) with the same primitive polynomial (0x11D) as this library.  A QR code at error-correction level "H" recovers even when 30% of printed modules are obscured.
+QR codes use Reed-Solomon over GF(256) with the same field polynomial (0x11D)
+as `reed_solomon.rs`. The QR code construction differs from this library's
+Cauchy erasure code, so the library does not encode or decode QR symbols.
 
 **Code path:** [src/reed_solomon.rs](src/reed_solomon.rs)
 
-### 8.4 — Cloud storage (AWS S3, Ceph, HDFS)
+### 8.4 — Distributed storage (Ceph, HDFS)
 
-AWS S3 Standard uses approximately RS(14, 4) — 14 data + 4 parity fragments across availability zones, tolerating any 4 simultaneous failures at 28% storage overhead versus 200% for 3× replication.
+Erasure-coded storage splits an object into data and parity shards: with 10 + 4,
+any 4 shards can be lost at 40% storage overhead, against 200% for three copies.
 
 **Code path:** `ReedSolomon::new(data_shards, parity_shards)` → `encode_with_avx2` → `decode_erasure`
 
-### 8.5 — Deep-space probe communication (Mars rovers, Voyager)
+### 8.5 — Deep-space telemetry
 
-One-way light-travel time makes ARQ impossible; FEC is the only option.  CCSDS has mandated RS outer codes since the 1980s.  Every scientific image from Mars reaches Earth because of the same GF(256) arithmetic in [src/reed_solomon.rs](src/reed_solomon.rs).
+A long light-travel time makes retransmission impractical. CCSDS 131.0-B
+defines the RS(255,223) outer code and convolutional inner code implemented in
+[src/ccsds_rs.rs](src/ccsds_rs.rs) and [src/viterbi.rs](src/viterbi.rs); frame
+sync markers and pseudo-randomisation are not implemented.
 
 ### 8.6 — HD video streaming over RTP/UDP
 
-Live broadcast (SMPTE 2022-1/2, RIST), video conferencing (Zoom, WebRTC), and studio audio (AES67 / Ravenna) all apply RS packet-level FEC.  With RS(10, 4) at 1% packet loss, visible glitches drop from every 0.5 s to once every 70 hours (§6.7).
+Live broadcast (SMPTE 2022-1/2, RIST), video conferencing (Zoom, WebRTC), and studio audio (AES67 / Ravenna) all apply RS packet-level FEC.  With RS(10, 4) at 1% packet loss, expected losses drop from one every 0.6 s to one every 126 hours, under the independent-loss model of §6.7.
 
 ### 8.7 — 400G Ethernet and submarine cables
 
@@ -1107,7 +1158,9 @@ Live broadcast (SMPTE 2022-1/2, RIST), video conferencing (Zoom, WebRTC), and st
 
 ### 8.8 — Wi-Fi 6 / 802.11ax indoor access points
 
-802.11ax requires LDPC at all MCS indices above 5.  At MCS 11 (1024-QAM, rate 5/6), one 80 MHz spatial stream carries ~1.2 Gbps.  The LDPC encoder/decoder is the throughput bottleneck — which is why Wi-Fi chipmakers (Broadcom, Qualcomm Atheros, Intel) deploy AVX2/NEON kernels essentially identical to [src/simd_avx2.rs](src/simd_avx2.rs).
+802.11ax uses LDPC for its highest modulation orders and wider channels, where
+the decoder is a major share of the receiver's work. The 802.11 matrices and the
+AVX2 kernel here cover that decoding step.
 
 ### 8.9 — Digital Audio Broadcasting (DAB+)
 
@@ -1117,7 +1170,7 @@ DAB+ uses a Viterbi-decoded convolutional inner code + RS(120, 110) outer code. 
 
 ### 8.10 — Blu-ray and M-DISC archival storage
 
-Blu-ray uses RS Product-Code (RS-PC) for burst error correction.  M-DISC archives use RS variants over GF(256).  RS is exceptionally suited to burst errors: a 100-byte scratch counts as only one RS symbol error if it falls within one RS block.
+Blu-ray uses RS Product-Code (RS-PC) for burst error correction.  M-DISC archives use RS variants over GF(256).  RS handles bursts well because one damaged byte costs one symbol however many of its bits are wrong, and interleaving spreads a long scratch across many blocks.
 
 ---
 
@@ -1227,6 +1280,19 @@ encoding and decoding? How do I implement TS 38.212 code block segmentation
 and rate matching? What is a Rust alternative to AFF3CT? How does a polar
 SCL decoder work? How do I do Reed-Solomon erasure coding in Rust with SIMD?
 How fast can Rust decode LDPC compared to C++?*
+
+---
+
+## Citing
+
+If you use `syndrome` in your work, please cite it using
+[CITATION.cff](https://github.com/ThomasGl/syndrome/blob/master/CITATION.cff)
+(the "Cite this repository" button on GitHub).
+
+## Security
+
+To report a vulnerability, see the
+[security policy](https://github.com/ThomasGl/syndrome/blob/master/SECURITY.md).
 
 ---
 

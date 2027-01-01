@@ -297,6 +297,10 @@ impl CcsdsReedSolomon {
     /// caught, and when they are not, `block` is silently corrupted further
     /// rather than left alone — this is an inherent property of the
     /// algorithm, not specific to this implementation).
+    ///
+    /// With interleaving above 1, codewords are decoded one after another, so
+    /// on error the ones before the failing codeword are already corrected in
+    /// `block`.
     pub fn decode(&self, block: &mut [u8]) -> Result<usize, FecError> {
         let bl = self.block_len();
         if block.len() != bl {

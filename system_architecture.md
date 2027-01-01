@@ -138,7 +138,7 @@ syndrome targets different vectorization pathways per platform tier:
 
 | Hardware tier | Architecture | Vectorization pathway | Memory constraints |
 |---|---|---|---|
-| Edge / IoT MCU (Arduino, STM32) | ARM Cortex-M | scalar, `#![no_std]`-compatible core | Zero heap allocations; fixed stack arrays |
+| Edge / IoT MCU (Arduino, STM32) | ARM Cortex-M | scalar, `#![no_std]`-compatible core | Needs a heap allocator; decode scratch is reused between calls |
 | SBC gateway (Raspberry Pi 4/5) | ARM Cortex-A (aarch64) | NEON via `core::arch::aarch64` intrinsics | Thread affinity pinned to performance cores |
 | Desktop / cloud RAN (AMD, Intel) | x86_64 | AVX2 via `core::arch::x86_64` intrinsics, runtime-detected | Ring-buffered, cache-line-padded queues |
 
@@ -215,7 +215,7 @@ FEC cores:
 - Polar codes SC + CA-SCL (`src/polar.rs`) — complete 3GPP `Q_Nmax` reliability sequence (all `N ≤ 1024`), polarization-weight fallback only outside that range
 - Wi-Fi 6/7 (802.11ax/be) LDPC — real Annex R/F matrices (`src/wifi.rs`, `src/wifi_ldpc_tables.rs`), with shortening and puncturing (`src/wifi_rate_matching.rs`)
 - Bluetooth FEC profiles (`src/bluetooth.rs`) — LE Coded PHY (K=4 convolutional + S=8 pattern mapper, verified against the Core Spec's own sample data) and BR/EDR FEC 1/3 + (15,10) FEC 2/3
-- 7 runnable teaching examples (`examples/`) + an all-algorithm benchmark exporter
+- 14 runnable teaching examples (`examples/`) + an all-algorithm benchmark exporter
 
 QC-LDPC kernel:
 - BG1 (Z=384) and BG2 (Z=128) from 3GPP TS 38.212
@@ -227,6 +227,8 @@ Concurrency:
 - SPSC lock-free ring buffer (`src/spsc_queue.rs`) — cache-line-padded head/tail, no false sharing
 - `LdpcPipeline` multi-worker (`src/ldpc_pipeline.rs`) — worker count from `available_parallelism()`
 - i8 LLR quantization (`src/quantize.rs`) — scale + clamp to [-127, 127]
+- Fixed-point i8 LOMS decoder (`src/qc_ldpc.rs`) — AVX2 kernel on x86_64,
+  bit-for-bit equal to its scalar reference
 
 API utilities:
 - `bits` module (`src/bits.rs`) — public MSB-first bytes↔one-bit-per-byte
@@ -238,9 +240,9 @@ API utilities:
   by the DL-SCH encoder/decoder pair
 
 **Aspirational / deferred — not implemented:**
-- i8 (rather than f32) LOMS decode path, and an AVX2 8-bit kernel over it
-- `#![no_std]` Cortex-M build — the crate requires `std` today (threads,
-  `Vec`-based construction), and declares no feature flag implying otherwise
+- Heap-free `no_std` build — the `no_std` feature needs a global allocator,
+  and leaves out the threaded `LdpcPipeline`, thread affinity and the channel
+  simulators
 - `core::simd` portable-SIMD path — it requires nightly Rust, so the SIMD
   kernels here are hand-written `core::arch` intrinsics instead
 - AVX-512 kernels — no AVX-512 code exists in this crate; do not infer support

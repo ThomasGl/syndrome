@@ -1,7 +1,7 @@
 //! Bluetooth FEC profiles: LE Coded PHY and the BR/EDR baseband codes.
 //!
-//! Bluetooth has added no new FEC since 2016 — the current Core Specification
-//! (6.x) carries exactly the schemes implemented here:
+//! These are the FEC schemes of the LE Coded PHY and BR/EDR. The coding of the
+//! High Data Throughput PHY (Bluetooth 7.0) is not implemented.
 //!
 //! - **LE Coded PHY** (Bluetooth 5.0, Vol 6 Part B §3.3): a non-systematic,
 //!   non-recursive rate-1/2 convolutional code with constraint length $K=4$,
@@ -39,10 +39,9 @@
 //! # What this does not do
 //!
 //! Packet assembly and everything around FEC stay out of scope: preamble
-//! generation, whitening, the LE CRC-24 (its LSB-first/`0x555555`-init
-//! conventions differ from the 3GPP CRCs in [`crate::crc`] and it is not
-//! implemented in this crate), BR/EDR HEC/CRC-16, and access-code
-//! construction. Callers feed this module the bit fields the spec says are
+//! generation, BR/EDR whitening, HEC/CRC-16 and access-code construction.
+//! The LE CRC-24 and whitening are [`le_crc24`] and
+//! [`le_whiten`]. Callers feed this module the bit fields the spec says are
 //! FEC-coded and get coded bits/symbols back.
 //!
 //! # Examples
@@ -147,7 +146,7 @@ pub fn pattern_map_s8(coded: &[u8], symbols: &mut [u8]) -> Result<(), FecError> 
             "coded bits must be 0 or 1 for pattern mapping",
         ));
     }
-    for (bit, chunk) in coded.iter().zip(symbols.chunks_exact_mut(4)) {
+    for (bit, chunk) in coded.iter().zip(symbols.as_chunks_mut::<4>().0.iter_mut()) {
         // 0 -> 0011, 1 -> 1100 (transmission order).
         chunk[0] = *bit;
         chunk[1] = *bit;
@@ -201,7 +200,10 @@ pub fn pattern_demap_s8(symbol_llr: &[f32], coded_llr: &mut [f32]) -> Result<(),
             provided: coded_llr.len(),
         });
     }
-    for (out, group) in coded_llr.iter_mut().zip(symbol_llr.chunks_exact(4)) {
+    for (out, group) in coded_llr
+        .iter_mut()
+        .zip(symbol_llr.as_chunks::<4>().0.iter())
+    {
         *out = group[0] + group[1] - group[2] - group[3];
     }
     Ok(())
@@ -239,7 +241,7 @@ pub fn fec13_encode(bits: &[u8], out: &mut [u8]) -> Result<(), FecError> {
     if bits.iter().any(|&b| b > 1) {
         return Err(FecError::InvalidParam("FEC 1/3 input bits must be 0 or 1"));
     }
-    for (bit, chunk) in bits.iter().zip(out.chunks_exact_mut(3)) {
+    for (bit, chunk) in bits.iter().zip(out.as_chunks_mut::<3>().0.iter_mut()) {
         chunk.fill(*bit);
     }
     Ok(())
@@ -287,7 +289,7 @@ pub fn fec13_decode(coded: &[u8], out: &mut [u8]) -> Result<(), FecError> {
     if coded.iter().any(|&b| b > 1) {
         return Err(FecError::InvalidParam("FEC 1/3 coded bits must be 0 or 1"));
     }
-    for (slot, t) in out.iter_mut().zip(coded.chunks_exact(3)) {
+    for (slot, t) in out.iter_mut().zip(coded.as_chunks::<3>().0.iter()) {
         *slot = (t[0] & t[1]) | (t[1] & t[2]) | (t[2] & t[0]);
     }
     Ok(())
@@ -383,8 +385,10 @@ pub fn fec23_encode(info: &[u8], out: &mut [u8]) -> Result<(), FecError> {
         return Err(FecError::InvalidParam("FEC 2/3 info bits must be 0 or 1"));
     }
     for (src, dst) in info
-        .chunks_exact(FEC23_INFO_BITS)
-        .zip(out.chunks_exact_mut(FEC23_CODED_BITS))
+        .as_chunks::<FEC23_INFO_BITS>()
+        .0
+        .iter()
+        .zip(out.as_chunks_mut::<FEC23_CODED_BITS>().0.iter_mut())
     {
         dst[..FEC23_INFO_BITS].copy_from_slice(src);
         let parity = fec23_parity(src);
@@ -458,8 +462,10 @@ pub fn fec23_decode(coded: &[u8], out: &mut [u8]) -> Result<Fec23Status, FecErro
         uncorrectable_blocks: 0,
     };
     for (src, dst) in coded
-        .chunks_exact(FEC23_CODED_BITS)
-        .zip(out.chunks_exact_mut(FEC23_INFO_BITS))
+        .as_chunks::<FEC23_CODED_BITS>()
+        .0
+        .iter()
+        .zip(out.as_chunks_mut::<FEC23_INFO_BITS>().0.iter_mut())
     {
         let mut received_parity = 0u8;
         for &bit in &src[FEC23_INFO_BITS..] {
@@ -495,6 +501,84 @@ pub fn fec23_decode(coded: &[u8], out: &mut [u8]) -> Result<Fec23Status, FecErro
         }
     }
     Ok(status)
+}
+
+/// CRC-24 of an LE PDU (Vol 6 Part B §3.1.1), polynomial `0x00065B`.
+///
+/// # Arguments
+///
+/// * `pdu` - One bit per byte, in transmission order.
+/// * `init` - `0x555555` on advertising channels, the connection's `CRCInit`
+///   on data channels. Only the low 24 bits are used.
+///
+/// # Returns
+///
+/// The CRC in transmission order, ready to append to the PDU.
+///
+/// # Errors
+///
+/// [`FecError::InvalidParam`] if `pdu` holds a value other than 0 or 1.
+///
+/// # Examples
+///
+/// ```
+/// use syndrome::bluetooth::le_crc24;
+///
+/// let crc = le_crc24(&[1, 0, 1, 1], 0x55_5555).unwrap();
+/// assert!(crc.iter().all(|&b| b < 2));
+/// ```
+pub fn le_crc24(pdu: &[u8], init: u32) -> Result<[u8; 24], FecError> {
+    if pdu.iter().any(|&b| b > 1) {
+        return Err(FecError::InvalidParam("CRC-24 input bits must be 0 or 1"));
+    }
+    let state = pdu.iter().fold(init & 0xFF_FFFF, |s, &bit| {
+        let feedback = ((s >> 23) ^ u32::from(bit)) & 1;
+        ((s << 1) & 0xFF_FFFF) ^ (feedback * 0x00_065B)
+    });
+    Ok(core::array::from_fn(|i| ((state >> (23 - i)) & 1) as u8))
+}
+
+/// Whitens or de-whitens `bits` in place (Vol 6 Part B §3.2), one bit per
+/// byte in transmission order, over the PDU and CRC together.
+///
+/// # Arguments
+///
+/// * `channel` - LE channel index, `0..=39`.
+/// * `bits` - The bits to transform.
+///
+/// # Errors
+///
+/// [`FecError::InvalidParam`] if `channel` is above 39 or `bits` holds a value
+/// other than 0 or 1; `bits` is then left unchanged.
+///
+/// # Examples
+///
+/// ```
+/// use syndrome::bluetooth::le_whiten;
+///
+/// let mut bits = [1u8, 0, 1, 1];
+/// le_whiten(37, &mut bits).unwrap();
+/// le_whiten(37, &mut bits).unwrap();
+/// assert_eq!(bits, [1, 0, 1, 1]);
+/// ```
+pub fn le_whiten(channel: u8, bits: &mut [u8]) -> Result<(), FecError> {
+    if channel > 39 {
+        return Err(FecError::InvalidParam("LE channel index must be 0..=39"));
+    }
+    if bits.iter().any(|&b| b > 1) {
+        return Err(FecError::InvalidParam(
+            "whitening input bits must be 0 or 1",
+        ));
+    }
+    // Bit i of `state` is LFSR position i: position 0 is 1, positions 1..=6
+    // hold the channel index, most significant bit first.
+    let mut state = 1 | ((channel.reverse_bits() >> 2) << 1);
+    for bit in bits {
+        let out = state >> 6;
+        *bit ^= out;
+        state = (((state << 1) & 0x7F) | out) ^ (out << 4);
+    }
+    Ok(())
 }
 
 #[cfg(test)]
@@ -731,7 +815,7 @@ mod tests {
         let mut coded = vec![0u8; 30];
         fec13_encode(&info, &mut coded).unwrap();
         // Flip one bit in every triplet (rotating position).
-        for (i, t) in coded.chunks_exact_mut(3).enumerate() {
+        for (i, t) in coded.as_chunks_mut::<3>().0.iter_mut().enumerate() {
             t[i % 3] ^= 1;
         }
         let mut out = vec![0u8; 10];
@@ -751,5 +835,28 @@ mod tests {
         assert!(pattern_map_s8(&[0, 1], &mut out4).is_err()); // wrong size
         let mut llr1 = [0.0f32; 1];
         assert!(pattern_demap_s8(&[0.0; 3], &mut llr1).is_err()); // not %4
+    }
+
+    #[test]
+    fn le_crc24_matches_spec_sample_data() {
+        assert_eq!(
+            le_crc24(&bits(PDU_IN), 0x55_5555).unwrap().as_slice(),
+            bits(CRC_IN)
+        );
+        assert!(le_crc24(&[2], 0).is_err());
+    }
+
+    /// Vol 6 Part C §4.1: the first 64 whitening bits of channel 37.
+    #[test]
+    fn le_whitening_matches_spec_sequence_and_inverts() {
+        let mut data = [0u8; 64];
+        le_whiten(37, &mut data).unwrap();
+        let expected = "10110001 01001011 11101010 10000101 \
+                        10111100 11100101 01100110 00001101";
+        assert_eq!(data.as_slice(), bits(expected));
+        le_whiten(37, &mut data).unwrap();
+        assert_eq!(data, [0u8; 64]);
+        assert!(le_whiten(40, &mut data).is_err());
+        assert!(le_whiten(37, &mut [2]).is_err());
     }
 }

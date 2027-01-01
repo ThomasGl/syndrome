@@ -1,0 +1,15 @@
+cff-version: 1.2.0
+message: "If you use this software in your work, please cite it as below."
+title: "syndrome: multi-standard forward error correction in Rust"
+type: software
+authors:
+  - given-names: Thomas
+    family-names: Glezer
+repository-code: "https://github.com/ThomasGl/syndrome"
+license: MIT
+keywords:
+  - forward error correction
+  - LDPC
+  - polar codes
+  - Reed-Solomon
+  - Rust

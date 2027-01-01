@@ -101,7 +101,7 @@ pub use quantize::{QuantParams, dequantize_llr, quantize_llr, quantize_llr_i16};
 pub use rate_matching::{rate_dematch_llr, rate_match};
 pub use reed_solomon::{MatrixKind, ReedSolomon};
 pub use segmentation::{SegmentationParams, compute_segmentation, segment};
-pub use spsc_queue::SpscRing;
+pub use spsc_queue::{Consumer as SpscConsumer, Producer as SpscProducer, SpscRing};
 pub use transport_block::{DecodeReport, DlSchConfig, DlSchDecoder, DlSchEncoder};
 pub use turbo::{TurboDecoder, TurboEncoder};
 pub use viterbi::ViterbiDecoder;

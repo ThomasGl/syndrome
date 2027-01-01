@@ -5,43 +5,43 @@
       {
         "round": 0,
         "measured_first": "tight_loop",
-        "tight_loop_melem_per_s": 173.24162717384087,
-        "pipeline_1worker_melem_per_s": 159.18543835791283,
-        "ratio": 1.0883007199711576
+        "tight_loop_melem_per_s": 178.29786736426837,
+        "pipeline_1worker_melem_per_s": 157.7103209729005,
+        "ratio": 1.130540260550896
       },
       {
         "round": 1,
         "measured_first": "pipeline",
-        "tight_loop_melem_per_s": 176.61875376129902,
-        "pipeline_1worker_melem_per_s": 157.81497050506374,
-        "ratio": 1.119150820711473
+        "tight_loop_melem_per_s": 177.6669176370639,
+        "pipeline_1worker_melem_per_s": 154.24881862045518,
+        "ratio": 1.1518202811927611
       },
       {
         "round": 2,
         "measured_first": "tight_loop",
-        "tight_loop_melem_per_s": 171.9838566278077,
-        "pipeline_1worker_melem_per_s": 161.40681168270066,
-        "ratio": 1.0655303505151925
+        "tight_loop_melem_per_s": 178.54811222992782,
+        "pipeline_1worker_melem_per_s": 160.79188703843815,
+        "ratio": 1.110429857616168
       },
       {
         "round": 3,
         "measured_first": "pipeline",
-        "tight_loop_melem_per_s": 173.5113657758974,
-        "pipeline_1worker_melem_per_s": 157.62435849279552,
-        "ratio": 1.1007903057307478
+        "tight_loop_melem_per_s": 173.90235572931502,
+        "pipeline_1worker_melem_per_s": 153.82658692448467,
+        "ratio": 1.1305090960295816
       },
       {
         "round": 4,
         "measured_first": "tight_loop",
-        "tight_loop_melem_per_s": 174.65666016887081,
-        "pipeline_1worker_melem_per_s": 143.77489096605504,
-        "ratio": 1.214792506503148
+        "tight_loop_melem_per_s": 175.87399471008578,
+        "pipeline_1worker_melem_per_s": 159.74626322491758,
+        "ratio": 1.1009584271931347
       }
     ],
-    "median_tight_loop_melem_per_s": 173.5113657758974,
-    "median_pipeline_1worker_melem_per_s": 157.81497050506374,
-    "pipeline_overhead_ratio": 1.0994607496399083,
-    "pipeline_overhead_pct": 9.946074963990824
+    "median_tight_loop_melem_per_s": 177.6669176370639,
+    "median_pipeline_1worker_melem_per_s": 157.7103209729005,
+    "pipeline_overhead_ratio": 1.126539572940141,
+    "pipeline_overhead_pct": 12.653957294014106
   },
   "worker_sweep": [
     {
@@ -53,9 +53,9 @@
       "n_frames": 1000,
       "n_workers": 1,
       "mean_iters_per_frame": 5.0,
-      "ns_per_frame": 984132.902,
-      "frames_per_s": 1016.122921983153,
-      "melem_per_s": 132.66500869412044,
+      "ns_per_frame": 821598.245,
+      "frames_per_s": 1217.1398929899126,
+      "melem_per_s": 158.909784428763,
       "speedup_vs_1_worker": 1.0
     },
     {
@@ -67,10 +67,10 @@
       "n_frames": 1000,
       "n_workers": 2,
       "mean_iters_per_frame": 5.0,
-      "ns_per_frame": 558769.48,
-      "frames_per_s": 1789.6467788469763,
-      "melem_per_s": 233.65628344626123,
-      "speedup_vs_1_worker": 1.7612502780216273
+      "ns_per_frame": 439943.436,
+      "frames_per_s": 2273.0194797132963,
+      "melem_per_s": 296.765423271368,
+      "speedup_vs_1_worker": 1.8675088153832573
     },
     {
       "lang": "rust",
@@ -81,10 +81,10 @@
       "n_frames": 1000,
       "n_workers": 4,
       "mean_iters_per_frame": 5.0,
-      "ns_per_frame": 297566.637,
-      "frames_per_s": 3360.591799140439,
-      "melem_per_s": 438.7588652957757,
-      "speedup_vs_1_worker": 3.307268959725482
+      "ns_per_frame": 243179.431,
+      "frames_per_s": 4112.189899811057,
+      "melem_per_s": 536.8875133193317,
+      "speedup_vs_1_worker": 3.3785680047914903
     },
     {
       "lang": "rust",
@@ -95,10 +95,10 @@
       "n_frames": 1000,
       "n_workers": 8,
       "mean_iters_per_frame": 5.0,
-      "ns_per_frame": 237538.028,
-      "frames_per_s": 4209.852243111153,
-      "melem_per_s": 549.6383088605921,
-      "speedup_vs_1_worker": 4.143054105004189
+      "ns_per_frame": 148253.742,
+      "frames_per_s": 6745.192306849158,
+      "melem_per_s": 880.6523075822261,
+      "speedup_vs_1_worker": 5.541838161494769
     }
   ]
 }
