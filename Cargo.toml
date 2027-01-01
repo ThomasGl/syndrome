@@ -141,14 +141,17 @@ bench-export = ["dep:serde_json"]
 # The other 5 src/bin/ binaries stay auto-discovered.
 [[bin]]
 name = "ber_sim"
+path = "src/bin/ber_sim.rs"
 required-features = ["bench-export"]
 
 [[bin]]
 name = "ldpc_pipeline_bench"
+path = "src/bin/ldpc_pipeline_bench.rs"
 required-features = ["bench-export"]
 
 [[bin]]
 name = "ldpc_convergence_export"
+path = "src/bin/ldpc_convergence_export.rs"
 required-features = ["bench-export"]
 
 [dev-dependencies]
