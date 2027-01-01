@@ -5,6 +5,7 @@ type: software
 authors:
   - given-names: Thomas
     family-names: Glezer
+doi: 10.5281/zenodo.25870146
 repository-code: "https://github.com/ThomasGl/syndrome"
 license: MIT
 keywords:
